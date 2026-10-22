@@ -35,7 +35,7 @@ The free tier gives 500 Mac mini M2 minutes per month.
 2. The App ID and App Store Connect app record already exist.
 3. In App Store Connect, go to Users and Access, then Integrations, and create an API key with the App Manager role.
    Keep the Issuer ID, the Key ID and the `.p8` file.
-4. In Codemagic, add the repo and add the API key under Team integrations as `TrueStance ASC Key`.
+4. In Codemagic, add the repo and add the API key under Team integrations as `TrueStance`.
    Under Code signing identities, generate an Apple Distribution certificate (keep the `.p12`) and fetch the App Store profile.
 5. In TestFlight, create an internal testing group that includes you.
 6. Push to `main`. Install the build from the TestFlight app.
