@@ -1,0 +1,16 @@
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+.DS_Store
+Thumbs.db
+
+__pycache__/
+*.pyc
+
+*.csv
+!analysis/samples/*.csv
