@@ -8,11 +8,11 @@ workflows:
     environment:
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.CHANGEME.truestance
+        bundle_identifier: com.kabbani.truestance
       vars:
         XCODE_PROJECT: "TrueStance.xcodeproj"
         XCODE_SCHEME: "TrueStance"
-        APP_STORE_APPLE_ID: 0000000000
+        APP_STORE_APPLE_ID: 6825995514
       xcode: latest
     triggering:
       events:
