@@ -1,0 +1,335 @@
+import Foundation
+import simd
+import UIKit
+
+struct Guidance: Equatable {
+    enum Tone { case info, ok, warn }
+
+    var title: String
+    var detail: String
+    var tone: Tone = .info
+}
+
+final class AlignmentSession: ObservableObject {
+    enum Step: Equatable {
+        case checklist
+        case calibrateUp
+        case calibrateDown
+        case wheel(Int)
+        case results
+    }
+
+    static let order: [WheelPosition] = [.frontLeft, .frontRight, .rearRight, .rearLeft, .frontLeft]
+
+    static let checklistItems: [(icon: String, title: String, detail: String)] = [
+        ("road.lanes", "Flat, level ground", "A garage floor or flat driveway. Slopes change camber."),
+        ("gauge.with.needle", "Tyre pressures set", "Use the pressures on the driver's door sticker."),
+        ("steeringwheel", "Steering wheel straight", "Roll the car forward a metre and stop with the wheel centred."),
+        ("circle.dashed", "Rims clean at the top", "Wipe the rim edge at 12 o'clock. Avoid curb-rashed spots."),
+        ("iphone.gen3", "Phone case removed", "Cases and camera bumps tilt the phone."),
+    ]
+
+    @Published private(set) var step: Step = .checklist
+    @Published var checked: [Bool] = Array(repeating: false, count: AlignmentSession.checklistItems.count)
+    @Published private(set) var guidance = Guidance(title: "", detail: "")
+    @Published private(set) var poseOK = false
+    @Published private(set) var readings: [WheelReading] = []
+    @Published private(set) var calibration: Calibration?
+    @Published private(set) var result: AlignmentResult?
+    @Published private(set) var justCaptured: WheelPosition?
+    @Published private(set) var liveCamber: Double?
+
+    private weak var hub: SensorHub?
+    private let store: AlignmentStore
+    private var capturing = false
+    private var faceUpZ = 0.0
+    private var floorTilt = 0.0
+    private var pauseUntil = Date.distantPast
+
+    private let verticalTolerance = sin(12 * Double.pi / 180)
+    private let headingTolerance = 35.0
+
+    init(hub: SensorHub, store: AlignmentStore) {
+        self.hub = hub
+        self.store = store
+        Feedback.shared.voiceEnabled = store.voiceEnabled
+    }
+
+    var allChecked: Bool { checked.allSatisfy { $0 } }
+
+    var currentWheel: WheelPosition? {
+        if case .wheel(let i) = step { return Self.order[i] }
+        return nil
+    }
+
+    var wheelIndex: Int? {
+        if case .wheel(let i) = step { return i }
+        return nil
+    }
+
+    var completedWheels: Set<WheelPosition> { Set(readings.map(\.position)) }
+
+    func begin() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        go(.calibrateUp)
+    }
+
+    func restart() {
+        cancelCapture()
+        readings = []
+        result = nil
+        calibration = nil
+        checked = Array(repeating: false, count: Self.checklistItems.count)
+        go(.checklist)
+    }
+
+    func remeasure() {
+        cancelCapture()
+        readings = []
+        result = nil
+        go(.wheel(0))
+    }
+
+    func end() {
+        cancelCapture()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func update(_ live: LiveSnapshot) {
+        guard Date() >= pauseUntil else { return }
+        let down = simd_normalize(live.accel)
+        switch step {
+        case .checklist, .results:
+            return
+        case .calibrateUp:
+            updateCalibration(live: live, down: down, faceUp: true)
+        case .calibrateDown:
+            updateCalibration(live: live, down: down, faceUp: false)
+        case .wheel(let i):
+            updateWheel(i, live: live, down: down)
+        }
+    }
+
+    private func go(_ next: Step) {
+        step = next
+        poseOK = false
+        liveCamber = nil
+        switch next {
+        case .checklist:
+            guidance = Guidance(title: "Before you start", detail: "Tick each item once it's done.")
+        case .calibrateUp:
+            guidance = Guidance(title: "Lay the phone face up", detail: "Put it flat on the floor next to the car, screen up. Let go.")
+            Feedback.shared.say("First, a quick calibration. Lay the phone flat on the floor, screen up, and let go.", force: true)
+        case .calibrateDown:
+            guidance = Guidance(title: "Now flip it face down", detail: "Same spot, screen facing the floor. Let go.")
+            Feedback.shared.say("Now flip it over, face down, on the same spot.", force: true)
+        case .wheel(let i):
+            guidance = Guidance(title: wheelTitle(i), detail: "Press the back of the phone flat on the rim edge at the top of the wheel. Screen facing you.")
+            Feedback.shared.say(walkPrompt(i) + " Press the back of the phone flat on the top of the rim, screen facing you, and hold still.", force: true)
+        case .results:
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private func wheelTitle(_ i: Int) -> String {
+        i == 4 ? "Front left again" : Self.order[i].title
+    }
+
+    private func walkPrompt(_ i: Int) -> String {
+        switch i {
+        case 0: "Go to the front left wheel."
+        case 1: "Walk around the front of the car to the front right wheel."
+        case 2: "Walk along the car to the rear right wheel."
+        case 3: "Walk around the back of the car to the rear left wheel."
+        default: "Last one. Go back to the front left wheel to close the loop."
+        }
+    }
+
+    private func updateCalibration(live: LiveSnapshot, down: Vec3, faceUp: Bool) {
+        let ok = faceUp ? down.z < -0.97 : down.z > 0.97
+        poseOK = ok
+        if !ok {
+            cancelCapture()
+            if faceUp && down.z > 0.9 {
+                setGuidance("Screen is facing down", "Turn it over so the screen faces up.", .warn)
+            } else if !faceUp && down.z < -0.9 {
+                setGuidance("Screen is facing up", "Flip the phone over so the screen faces the floor.", .warn)
+            } else {
+                setGuidance(faceUp ? "Lay the phone face up" : "Now flip it face down",
+                            "Put it flat on the floor and let go.", .info)
+            }
+            return
+        }
+        if !live.initialized {
+            setGuidance("Hold on…", "Learning your phone's sensors. Don't touch it.", .ok)
+            return
+        }
+        setGuidance("Don't touch it", "Measuring…", .ok)
+        startCapture(label: faceUp ? "cal_up" : "cal_down", strict: true) { [weak self] c in
+            self?.finishCalibration(c, faceUp: faceUp)
+        }
+    }
+
+    private func finishCalibration(_ c: Capture, faceUp: Bool) {
+        if faceUp {
+            guard c.down.z < -0.97 else { return retry("Phone moved", "Lay it flat, screen up, and let go.") }
+            faceUpZ = c.accelMean.z
+            floorTilt = acos(min(1, abs(c.down.z))) * degPerRad
+            Feedback.shared.success()
+            pause(0.8) { self.go(.calibrateDown) }
+        } else {
+            guard c.down.z > 0.97 else { return retry("Phone moved", "Lay it flat, screen down, and let go.") }
+            let bias = (faceUpZ + c.accelMean.z) / 2
+            guard abs(bias) < 0.06 else {
+                Feedback.shared.warning()
+                Feedback.shared.say("Calibration didn't work. Try a firmer, flatter spot.", force: true)
+                pause(1.5) { self.go(.calibrateUp) }
+                return
+            }
+            calibration = Calibration(accelBiasZ: bias, floorTiltDeg: floorTilt, date: Date())
+            Feedback.shared.success()
+            if floorTilt > 0.6 {
+                Feedback.shared.say("Heads up: the floor is sloped by about \(fmt(floorTilt, 1)) degrees. Camber may be off.", force: true)
+            }
+            pause(floorTilt > 0.6 ? 4 : 1) { self.go(.wheel(0)) }
+        }
+    }
+
+    private func updateWheel(_ i: Int, live: LiveSnapshot, down: Vec3) {
+        let pos = Self.order[i]
+        guard live.initialized else {
+            setGuidance("Set the phone down for a moment", "It needs a few seconds of stillness to warm up.", .warn)
+            return
+        }
+        if down.z < -0.5 {
+            poseOK = false
+            cancelCapture()
+            return setGuidance("Stand the phone up", "Press its back flat against the rim, not lying on top of it.", .warn)
+        }
+        if down.z > 0.5 {
+            poseOK = false
+            cancelCapture()
+            return setGuidance("Screen is facing down", "Turn it so the screen faces you and the back touches the rim.", .warn)
+        }
+        if abs(down.z) > verticalTolerance {
+            poseOK = false
+            cancelCapture()
+            return setGuidance("Press it flat on the rim", "The phone is leaning. Its whole back must sit on the rim edge.", .warn)
+        }
+        if let problem = headingProblem(i, headingDeg: normalHeading(live.q)) {
+            poseOK = false
+            cancelCapture()
+            return setGuidance(problem.0, problem.1, .warn)
+        }
+        poseOK = true
+        liveCamber = calibration.map { AlignmentMath.camber(accelMean: live.accel, biasZ: $0.accelBiasZ) }
+        setGuidance("Hold still", "Keep the phone pressed against the \(pos.title.lowercased()) rim.", .ok)
+        startCapture(label: "wheel_\(i)_\(pos.short)", strict: false) { [weak self] c in
+            self?.finishWheel(i, capture: c)
+        }
+    }
+
+    private func headingProblem(_ i: Int, headingDeg h: Double) -> (String, String)? {
+        guard i > 0, let first = readings.first else { return nil }
+        let pos = Self.order[i]
+        let expected = pos.isLeft ? first.headingDeg : first.headingDeg + 180
+        let off = abs(wrapDegrees(h - expected))
+        guard off > headingTolerance else { return nil }
+        if off > 140 {
+            return ("Wrong side?", "This should be the \(pos.title.lowercased()) wheel, with the screen facing away from the car.")
+        }
+        return ("Face the wheel square-on", "Hold the phone flat on the rim with the screen facing straight out from the car.")
+    }
+
+    private func finishWheel(_ i: Int, capture c: Capture) {
+        guard abs(c.down.z) < verticalTolerance,
+              headingProblem(i, headingDeg: c.normalHeadingDeg) == nil else {
+            return retry("Didn't catch that", "Hold the phone flat on the rim and keep it still.")
+        }
+        let camber = AlignmentMath.camber(accelMean: c.accelMean, biasZ: calibration?.accelBiasZ ?? 0)
+        guard abs(camber) < 8 else {
+            return retry("That doesn't look like a wheel", "Press the phone's back flat on the rim edge.")
+        }
+        let pos = Self.order[i]
+        let reading = WheelReading(position: pos, headingDeg: c.normalHeadingDeg,
+                                   rotationDeg: c.verticalRotationDeg, time: c.time, camberDeg: camber)
+        Feedback.shared.success()
+        justCaptured = pos
+
+        if i < 4 {
+            readings.append(reading)
+            Feedback.shared.say("\(pos.title) done.", force: true)
+            pause(1.4) {
+                self.justCaptured = nil
+                self.go(.wheel(i + 1))
+            }
+        } else {
+            finishLoop(closing: reading)
+        }
+    }
+
+    private func finishLoop(closing: WheelReading) {
+        guard let r = AlignmentMath.solve(readings: readings, closing: closing,
+                                          profile: store.profile,
+                                          floorTiltDeg: calibration?.floorTiltDeg ?? 0) else { return }
+        if r.quality == .poor {
+            Feedback.shared.warning()
+            Feedback.shared.say("The measurements didn't line up. Let's go around once more, a little slower.", force: true)
+            pause(3) {
+                self.justCaptured = nil
+                self.readings = []
+                self.go(.wheel(0))
+            }
+            return
+        }
+        result = r
+        store.add(r)
+        Feedback.shared.say(r.overall == .good ? "All done. Your alignment looks good." : "All done. Some angles are out of range.", force: true)
+        pause(1.2) {
+            self.justCaptured = nil
+            self.go(.results)
+        }
+    }
+
+    private func normalHeading(_ q: Quat) -> Double {
+        let n = q.act(Vec3(0, 0, 1))
+        return atan2(n.y, n.x) * degPerRad
+    }
+
+    private func startCapture(label: String, strict: Bool, completion: @escaping (Capture) -> Void) {
+        guard !capturing, let hub else { return }
+        capturing = true
+        hub.capture(label: label, strict: strict) { [weak self] c in
+            self?.capturing = false
+            completion(c)
+        }
+    }
+
+    private func cancelCapture() {
+        guard capturing else { return }
+        capturing = false
+        hub?.cancelCapture()
+    }
+
+    private func retry(_ title: String, _ detail: String) {
+        Feedback.shared.warning()
+        Feedback.shared.say(title + ". " + detail, force: true)
+        setGuidance(title, detail, .warn)
+        pause(2) {}
+    }
+
+    private func setGuidance(_ title: String, _ detail: String, _ tone: Guidance.Tone) {
+        let g = Guidance(title: title, detail: detail, tone: tone)
+        if g != guidance {
+            if tone == .warn && guidance.tone != .warn {
+                Feedback.shared.say(title + ". " + detail)
+            }
+            guidance = g
+        }
+    }
+
+    private func pause(_ seconds: TimeInterval, then action: @escaping () -> Void) {
+        pauseUntil = Date().addingTimeInterval(seconds)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { action() }
+    }
+}

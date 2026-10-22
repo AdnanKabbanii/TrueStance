@@ -4,7 +4,7 @@ struct FilesView: View {
     @State private var files: [URL] = []
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 if files.isEmpty {
                     Text("No recordings yet.").foregroundStyle(.secondary)

@@ -9,9 +9,12 @@ struct LiveSnapshot {
     var tiltX = 0.0
     var tiltY = 0.0
     var ownYaw = 0.0
+    var q: Quat = .identity
+    var verticalRotationDeg = 0.0
     var cmYaw = 0.0
     var initialized = false
     var isStill = false
+    var isSteady = false
     var stillSeconds = 0.0
     var biasDPS = Vec3(0, 0, 0)
     var biasValid = false
@@ -121,10 +124,10 @@ final class SensorHub: ObservableObject {
         }
     }
 
-    func capture(label: String, completion: @escaping (Capture) -> Void) {
+    func capture(label: String, strict: Bool = true, completion: @escaping (Capture) -> Void) {
         queue.addOperation { [weak self] in
             guard let self else { return }
-            self.collector = CaptureCollector(label: label)
+            self.collector = CaptureCollector(label: label, strict: strict)
             self.onCapture = completion
         }
         captureState = .waitingForStill(label: label)
@@ -216,9 +219,12 @@ final class SensorHub: ObservableObject {
         s.tiltX = tilt.x
         s.tiltY = tilt.y
         s.ownYaw = e.yawDegrees
+        s.q = e.q
+        s.verticalRotationDeg = e.verticalRotationDeg
         s.cmYaw = lastCMYaw
         s.initialized = e.initialized
         s.isStill = e.isStill
+        s.isSteady = e.isSteady
         s.stillSeconds = e.stillSince.map { e.lastTime - $0 } ?? 0
         s.biasDPS = e.bias * degPerRad
         s.biasValid = e.biasValid

@@ -1,0 +1,287 @@
+import SwiftUI
+
+struct SessionFlowView: View {
+    @ObservedObject var hub: SensorHub
+    @ObservedObject var store: AlignmentStore
+    @StateObject private var session: AlignmentSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmExit = false
+
+    init(hub: SensorHub, store: AlignmentStore) {
+        self.hub = hub
+        self.store = store
+        _session = StateObject(wrappedValue: AlignmentSession(hub: hub, store: store))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            ZStack {
+                switch session.step {
+                case .checklist:
+                    ChecklistStep(session: session)
+                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
+                case .calibrateUp, .calibrateDown:
+                    CalibrationStep(session: session, hub: hub)
+                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
+                case .wheel:
+                    WheelStep(session: session, hub: hub)
+                        .transition(.opacity)
+                case .results:
+                    if let r = session.result {
+                        ResultsView(result: r, onRemeasure: { session.remeasure() }, onDone: close)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            }
+            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: session.step)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .onReceive(hub.$live) { session.update($0) }
+        .onDisappear { session.end() }
+        .confirmationDialog("Stop this check?", isPresented: $confirmExit, titleVisibility: .visible) {
+            Button("Stop and discard", role: .destructive, action: close)
+            Button("Keep going", role: .cancel) {}
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                if session.step == .results || session.step == .checklist { close() } else { confirmExit = true }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.card, in: Circle())
+            }
+            Spacer()
+            StepDots(step: session.step)
+            Spacer()
+            Button {
+                store.voiceEnabled.toggle()
+                Feedback.shared.voiceEnabled = store.voiceEnabled
+            } label: {
+                Image(systemName: store.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .font(.headline)
+                    .foregroundStyle(store.voiceEnabled ? Theme.green : Theme.faint)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.card, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    private func close() {
+        session.end()
+        dismiss()
+    }
+}
+
+struct StepDots: View {
+    let step: AlignmentSession.Step
+
+    private var index: Int {
+        switch step {
+        case .checklist: 0
+        case .calibrateUp, .calibrateDown: 1
+        case .wheel: 2
+        case .results: 3
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(i <= index ? Theme.green : Color.white.opacity(0.15))
+                    .frame(width: i == index ? 26 : 8, height: 8)
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: index)
+    }
+}
+
+struct ChecklistStep: View {
+    @ObservedObject var session: AlignmentSession
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Before you start").font(.largeTitle.bold())
+                    Text("Small things here make a big difference to accuracy. Tap each one when it's done.")
+                        .foregroundStyle(Theme.muted)
+                        .padding(.bottom, 6)
+                    ForEach(Array(AlignmentSession.checklistItems.enumerated()), id: \.offset) { i, item in
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { session.checked[i].toggle() }
+                            Feedback.shared.tick()
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: item.icon)
+                                    .font(.title3)
+                                    .foregroundStyle(session.checked[i] ? Theme.green : Theme.muted)
+                                    .frame(width: 30)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.title).font(.headline).foregroundStyle(.white)
+                                    Text(item.detail).font(.caption).foregroundStyle(Theme.muted)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: session.checked[i] ? "checkmark.circle.fill" : "circle")
+                                    .font(.title2)
+                                    .foregroundStyle(session.checked[i] ? Theme.green : Theme.faint)
+                                    .symbolEffect(.bounce, value: session.checked[i])
+                            }
+                            .card(highlight: session.checked[i] ? Theme.green.opacity(0.6) : nil)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(20)
+            }
+            Button {
+                session.begin()
+            } label: {
+                Text(session.allChecked ? "Start calibration" : "Tick all items to continue")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!session.allChecked)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+            .animation(.easeInOut, value: session.allChecked)
+        }
+    }
+}
+
+struct CalibrationStep: View {
+    @ObservedObject var session: AlignmentSession
+    @ObservedObject var hub: SensorHub
+
+    private var faceUp: Bool { session.step == .calibrateUp }
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 6) {
+                Text("Calibrate").font(.largeTitle.bold())
+                Text(faceUp ? "Step 1 of 2" : "Step 2 of 2").foregroundStyle(Theme.muted)
+            }
+            .padding(.top, 10)
+            Spacer()
+            FlipIllustration(faceUp: faceUp)
+                .id(faceUp)
+            Spacer()
+            GuidanceCard(guidance: session.guidance)
+            CaptureRing(progress: progress, active: session.poseOK, tone: session.poseOK ? Theme.green : Theme.faint)
+                .padding(.bottom, 20)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var progress: Double {
+        if case .collecting(_, let p) = hub.captureState { return p }
+        return 0
+    }
+}
+
+struct GuidanceCard: View {
+    let guidance: Guidance
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(Theme.color(guidance.tone))
+                .frame(width: 30)
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(guidance.title).font(.title3.bold())
+                Text(guidance.detail).font(.callout).foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(highlight: guidance.tone == .warn ? Theme.amber.opacity(0.7) : (guidance.tone == .ok ? Theme.green.opacity(0.5) : nil))
+        .animation(.easeInOut(duration: 0.25), value: guidance)
+    }
+
+    private var icon: String {
+        switch guidance.tone {
+        case .info: "info.circle.fill"
+        case .ok: "checkmark.circle.fill"
+        case .warn: "exclamationmark.triangle.fill"
+        }
+    }
+}
+
+struct WheelStep: View {
+    @ObservedObject var session: AlignmentSession
+    @ObservedObject var hub: SensorHub
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.largeTitle.bold())
+                        .contentTransition(.opacity)
+                    Text("Wheel \(min((session.wheelIndex ?? 0) + 1, 5)) of 5")
+                        .foregroundStyle(Theme.muted)
+                }
+                Spacer()
+            }
+            .padding(.top, 6)
+
+            HStack(spacing: 16) {
+                CarDiagram(current: session.currentWheel, completed: session.completedWheels)
+                    .frame(maxHeight: 280)
+                VStack(spacing: 18) {
+                    RimIllustration(active: session.poseOK)
+                    CaptureRing(progress: progress, active: session.poseOK,
+                                tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
+                }
+            }
+
+            GuidanceCard(guidance: capturedGuidance ?? session.guidance)
+
+            if let c = session.liveCamber, session.poseOK {
+                HStack {
+                    Text("Camber now").foregroundStyle(Theme.muted)
+                    Spacer()
+                    Text("\(signed(c))°")
+                        .font(.title2.monospacedDigit().bold())
+                        .contentTransition(.numericText(value: c))
+                }
+                .card()
+                .transition(.opacity)
+            }
+            Spacer(minLength: 0)
+            Text("Walk clockwise: FL → FR → RR → RL → FL")
+                .font(.caption)
+                .foregroundStyle(Theme.faint)
+                .padding(.bottom, 8)
+        }
+        .padding(.horizontal, 20)
+        .animation(.easeInOut(duration: 0.25), value: session.poseOK)
+    }
+
+    private var title: String {
+        guard let i = session.wheelIndex else { return "" }
+        return i == 4 ? "Front left again" : AlignmentSession.order[i].title
+    }
+
+    private var capturedGuidance: Guidance? {
+        guard let w = session.justCaptured else { return nil }
+        return Guidance(title: "\(w.title) captured", detail: "Nice. Move to the next wheel.", tone: .ok)
+    }
+
+    private var progress: Double {
+        if session.justCaptured != nil { return 1 }
+        if case .collecting(_, let p) = hub.captureState { return p }
+        return 0
+    }
+}
