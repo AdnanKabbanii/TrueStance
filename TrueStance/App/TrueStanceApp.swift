@@ -3,23 +3,26 @@ import SwiftUI
 @main
 struct TrueStanceApp: App {
     @StateObject private var hub = SensorHub()
+    @StateObject private var store = AlignmentStore()
 
     var body: some Scene {
         WindowGroup {
             TabView {
-                LiveView()
-                    .tabItem { Label("Live", systemImage: "gauge.with.dots.needle.33percent") }
-                FlipTestView()
-                    .tabItem { Label("Flip", systemImage: "arrow.triangle.2.circlepath") }
-                LoopTestView()
-                    .tabItem { Label("Loop", systemImage: "point.3.connected.trianglepath.dotted") }
-                RecordView()
-                    .tabItem { Label("Record", systemImage: "record.circle") }
-                FilesView()
-                    .tabItem { Label("Files", systemImage: "folder") }
+                AlignHomeView()
+                    .tabItem { Label("Align", systemImage: "car.side") }
+                HistoryView()
+                    .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                LabView()
+                    .tabItem { Label("Lab", systemImage: "flask") }
             }
+            .tint(Theme.green)
+            .preferredColorScheme(.dark)
             .environmentObject(hub)
-            .onAppear { hub.start() }
+            .environmentObject(store)
+            .onAppear {
+                hub.start()
+                Feedback.shared.voiceEnabled = store.voiceEnabled
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 
 struct FlipTestView: View {
@@ -6,7 +7,7 @@ struct FlipTestView: View {
     @State private var pairs: [FlipPair] = []
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 Section {
                     Text("""
@@ -18,15 +19,33 @@ struct FlipTestView: View {
 
                 Section("Next step") {
                     if let a = pendingA {
-                        Text("A captured (tilt X \(fmt(a.tilt.x, 3))°, Y \(fmt(a.tilt.y, 3))°). Now turn the phone 180°.")
+                        let turned = abs(wrapDegrees((hub.live.q * a.q.inverse).twistZDegrees))
+                        let turnedOK = abs(turned - 180) <= 20
+                        Text("A captured. Now turn the phone 180° against the same edge.")
                             .font(.callout)
-                        CaptureButton(title: "Capture B", label: "flip_B") { b in
-                            let p = FlipPair(a: a, b: b)
-                            pairs.append(p)
-                            pendingA = nil
-                            hub.addMarker("flip_pair surfX=\(fmt(p.surfaceX, 4)) surfY=\(fmt(p.surfaceY, 4))")
-                            FileStore.appendResult(["flip", "pair", fmt(p.surfaceX, 5), fmt(p.surfaceY, 5),
-                                                    fmt(p.offsetX, 5), fmt(p.offsetY, 5)])
+                        HStack {
+                            Text("Turned")
+                            Spacer()
+                            Text("\(Int(turned.rounded()))° of 180°")
+                                .monospacedDigit()
+                                .foregroundStyle(turnedOK ? .green : .orange)
+                        }
+                        ProgressView(value: min(turned, 180), total: 180)
+                            .tint(turnedOK ? .green : .orange)
+                        if turnedOK {
+                            CaptureButton(title: "Capture B", label: "flip_B") { b in
+                                let bTurn = abs(wrapDegrees((b.q * a.q.inverse).twistZDegrees))
+                                guard abs(bTurn - 180) <= 20 else { return }
+                                let p = FlipPair(a: a, b: b)
+                                pairs.append(p)
+                                pendingA = nil
+                                hub.addMarker("flip_pair surfX=\(fmt(p.surfaceX, 4)) surfY=\(fmt(p.surfaceY, 4))")
+                                FileStore.appendResult(["flip", "pair", fmt(p.surfaceX, 5), fmt(p.surfaceY, 5),
+                                                        fmt(p.offsetX, 5), fmt(p.offsetY, 5)])
+                            }
+                        } else {
+                            Text("Capture unlocks once the phone has turned about 180°.")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         Button("Discard A", role: .destructive) { pendingA = nil }
                     } else {

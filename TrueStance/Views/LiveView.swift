@@ -8,7 +8,7 @@ struct LiveView: View {
 
     var body: some View {
         let s = hub.live
-        NavigationStack {
+        Group {
             List {
                 if !hub.sensorsAvailable {
                     Text("This device has no gyroscope/accelerometer access.")

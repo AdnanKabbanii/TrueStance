@@ -12,6 +12,9 @@ final class AttitudeEstimator {
         var biasSettle: TimeInterval = 1.0
         var biasCommitDelay: TimeInterval = 0.5
         var tiltGain = 0.05
+        var steadyJitterDPS = 1.2
+        var steadyDriftDPS = 1.0
+        var steadyAccelStdG = 0.012
     }
 
     var config = Config()
@@ -22,9 +25,12 @@ final class AttitudeEstimator {
     private(set) var biasValid = false
     private(set) var isStill = false
     private(set) var stillSince: TimeInterval?
+    private(set) var isSteady = false
+    private(set) var steadySince: TimeInterval?
     private(set) var lastTime: TimeInterval = 0
     private(set) var transitPeakDPS = 0.0
     private(set) var transitRotationDeg = 0.0
+    private(set) var verticalRotationDeg = 0.0
 
     private var gyroWin: [(t: TimeInterval, w: Vec3)] = []
     private var accelWin: [(t: TimeInterval, a: Vec3)] = []
@@ -42,12 +48,15 @@ final class AttitudeEstimator {
         biasValid = false
         isStill = false
         stillSince = nil
+        isSteady = false
+        steadySince = nil
         gyroWin.removeAll()
         accelWin.removeAll()
         lastGyroT = nil
         segments.removeAll()
         current = nil
         pending.removeAll()
+        verticalRotationDeg = 0
         resetTransitStats()
     }
 
@@ -81,6 +90,7 @@ final class AttitudeEstimator {
             let w = wRaw - (biasValid ? bias : Vec3(0, 0, 0))
             let rate = simd_length(w)
             if rate > 1e-12 {
+                verticalRotationDeg += q.act(w).z * dt * degPerRad
                 q = (q * Quat(angle: rate * dt, axis: w / rate)).normalized
             }
             if !isStill {
@@ -104,6 +114,7 @@ final class AttitudeEstimator {
         let span = (gyroWin.last?.t ?? 0) - (gyroWin.first?.t ?? 0)
         guard span >= config.window * 0.9, accelWin.count > 10 else {
             setStill(false, t: t)
+            setSteady(false, t: t)
             return
         }
         let n = Double(gyroWin.count)
@@ -120,6 +131,11 @@ final class AttitudeEstimator {
             && drift < driftLimit
             && normStats.std < config.accelStdG
         setStill(still, t: t)
+
+        let steady = jitter < config.steadyJitterDPS / degPerRad
+            && (!biasValid || drift < config.steadyDriftDPS / degPerRad)
+            && normStats.std < config.steadyAccelStdG
+        setSteady(steady || still, t: t)
 
         if still, let since = stillSince, t - since >= config.biasSettle, let w = gyroWin.last?.w {
             pending.append((t, w))
@@ -147,6 +163,12 @@ final class AttitudeEstimator {
             stillSince = nil
         }
         isStill = still
+    }
+
+    private func setSteady(_ steady: Bool, t: TimeInterval) {
+        if steady && !isSteady { steadySince = t }
+        if !steady { steadySince = nil }
+        isSteady = steady
     }
 
     private func recomputeBias(now: TimeInterval) {

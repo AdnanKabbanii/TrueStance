@@ -9,7 +9,7 @@ struct LoopTestView: View {
     private var sequence: [String] { (1...stations).map { "S\($0)" } + ["S1"] }
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 Section {
                     Text("""

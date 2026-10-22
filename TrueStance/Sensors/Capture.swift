@@ -8,12 +8,19 @@ struct Capture: Identifiable {
     let q: Quat
     let cmYawDeg: Double
     let down: Vec3
+    let accelMean: Vec3
+    let verticalRotationDeg: Double
     let tiltNoiseDeg: Double
     let transitPeakDPS: Double
     let transitRotationDeg: Double
     let samples: Int
 
     var tilt: (x: Double, y: Double) { tiltDegrees(down: down) }
+
+    var normalHeadingDeg: Double {
+        let n = q.act(Vec3(0, 0, 1))
+        return atan2(n.y, n.x) * degPerRad
+    }
 }
 
 final class CaptureCollector {
@@ -22,10 +29,12 @@ final class CaptureCollector {
     let label: String
     let settle: TimeInterval
     let duration: TimeInterval
+    let strict: Bool
 
     private(set) var phase: Phase = .waitingForStill
     private var start: TimeInterval?
     private var downSum = Vec3(0, 0, 0)
+    private var accelSum = Vec3(0, 0, 0)
     private var qSum = simd_double4(0, 0, 0, 0)
     private var qRef: Quat?
     private var cmYawRef: Double?
@@ -34,15 +43,18 @@ final class CaptureCollector {
     private var tiltStats = RunningStats()
     private var count = 0
 
-    init(label: String, settle: TimeInterval = 0.8, duration: TimeInterval = 2.0) {
+    init(label: String, strict: Bool = true, settle: TimeInterval = 0.8, duration: TimeInterval = 2.0) {
         self.label = label
+        self.strict = strict
         self.settle = settle
         self.duration = duration
     }
 
     func step(estimator e: AttitudeEstimator, accel: Vec3) -> Capture? {
         let t = e.lastTime
-        guard e.initialized, e.isStill, let since = e.stillSince, t - since >= settle else {
+        let ok = strict ? e.isStill : e.isSteady
+        let since = strict ? e.stillSince : e.steadySince
+        guard e.initialized, ok, let since, t - since >= settle else {
             restart()
             return nil
         }
@@ -51,6 +63,7 @@ final class CaptureCollector {
 
         let down = simd_normalize(accel)
         downSum += down
+        accelSum += accel
         tiltStats.add(tiltDegrees(down: down).x)
 
         let qv = e.q.vector
@@ -71,6 +84,8 @@ final class CaptureCollector {
             q: qMean,
             cmYawDeg: cmCount > 0 ? cmYawSum / Double(cmCount) : .nan,
             down: simd_normalize(downSum),
+            accelMean: accelSum / Double(count),
+            verticalRotationDeg: e.verticalRotationDeg,
             tiltNoiseDeg: tiltStats.std,
             transitPeakDPS: e.transitPeakDPS,
             transitRotationDeg: e.transitRotationDeg,
@@ -93,6 +108,7 @@ final class CaptureCollector {
         phase = .waitingForStill
         start = nil
         downSum = Vec3(0, 0, 0)
+        accelSum = Vec3(0, 0, 0)
         qSum = simd_double4(0, 0, 0, 0)
         qRef = nil
         cmYawRef = nil

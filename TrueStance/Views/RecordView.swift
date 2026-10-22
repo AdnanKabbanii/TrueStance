@@ -14,7 +14,7 @@ struct RecordView: View {
     ]
 
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 if let url = hub.recordingURL {
                     Section("Recording") {
