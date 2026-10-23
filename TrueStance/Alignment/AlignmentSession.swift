@@ -38,13 +38,17 @@ final class AlignmentSession: ObservableObject {
     @Published private(set) var result: AlignmentResult?
     @Published private(set) var justCaptured: WheelPosition?
     @Published private(set) var liveCamber: Double?
+    @Published private(set) var walking = false
+    @Published private(set) var walkProgress: Double?
 
     private weak var hub: SensorHub?
     private let store: AlignmentStore
+    private let spatial = SpatialTracker()
     private var capturing = false
     private var faceUpZ = 0.0
     private var floorTilt = 0.0
     private var pauseUntil = Date.distantPast
+    private var arrived = false
 
     private let verticalTolerance = sin(12 * Double.pi / 180)
     private let headingTolerance = 35.0
@@ -69,8 +73,16 @@ final class AlignmentSession: ObservableObject {
 
     var completedWheels: Set<WheelPosition> { Set(readings.map(\.position)) }
 
+    var previousWheel: WheelPosition? {
+        guard let i = wheelIndex, i > 0 else { return nil }
+        return Self.order[i - 1]
+    }
+
+    var isClosingStep: Bool { wheelIndex == 4 }
+
     func begin() {
         UIApplication.shared.isIdleTimerDisabled = true
+        spatial.start()
         go(.calibrateUp)
     }
 
@@ -92,6 +104,7 @@ final class AlignmentSession: ObservableObject {
 
     func end() {
         cancelCapture()
+        spatial.stop()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -114,6 +127,9 @@ final class AlignmentSession: ObservableObject {
         step = next
         poseOK = false
         liveCamber = nil
+        arrived = false
+        walkProgress = nil
+        if case .wheel(let i) = next { walking = i > 0 } else { walking = false }
         switch next {
         case .checklist:
             guidance = Guidance(title: "Before you start", detail: "Tick each item once it's done.")
@@ -123,6 +139,10 @@ final class AlignmentSession: ObservableObject {
         case .calibrateDown:
             guidance = Guidance(title: "Now flip it face down", detail: "Same spot, screen facing the floor. Let go.")
             Feedback.shared.say("Now flip it over, face down, on the same spot.", force: true)
+        case .wheel(let i) where i == 4:
+            guidance = Guidance(title: "Back to the first wheel",
+                                detail: "Measure the front left wheel once more. Comparing it with the first reading lets TrueStance cancel sensor drift.")
+            Feedback.shared.say("Last step. Go back to the front left wheel, the one you started with, and measure it again. This lets the app cancel sensor drift.", force: true)
         case .wheel(let i):
             guidance = Guidance(title: wheelTitle(i), detail: "Press the back of the phone flat on the rim edge at the top of the wheel. Screen facing you.")
             Feedback.shared.say(walkPrompt(i) + " Press the back of the phone flat on the top of the rim, screen facing you, and hold still.", force: true)
@@ -197,6 +217,25 @@ final class AlignmentSession: ObservableObject {
 
     private func updateWheel(_ i: Int, live: LiveSnapshot, down: Vec3) {
         let pos = Self.order[i]
+        let move = movementStatus(i)
+        walkProgress = move.progress
+        let onRim = abs(down.z) <= verticalTolerance
+        if !arrived {
+            if let problem = move.problem {
+                walking = i > 0
+                poseOK = false
+                cancelCapture()
+                return setGuidance(problem.0, problem.1, onRim ? .warn : .info)
+            }
+            if !onRim {
+                walking = i > 0
+                poseOK = false
+                return setGuidance(i == 0 ? "Go to the front left wheel" : "Walk to the \(pos.title.lowercased()) wheel",
+                                   "Then press the phone flat on the top of the rim, screen facing you.", .info)
+            }
+            arrived = true
+            walking = false
+        }
         guard live.initialized else {
             setGuidance("Set the phone down for a moment", "It needs a few seconds of stillness to warm up.", .warn)
             return
@@ -216,6 +255,11 @@ final class AlignmentSession: ObservableObject {
             cancelCapture()
             return setGuidance("Press it flat on the rim", "The phone is leaning. Its whole back must sit on the rim edge.", .warn)
         }
+        if let problem = move.problem {
+            poseOK = false
+            cancelCapture()
+            return setGuidance(problem.0, problem.1, .warn)
+        }
         if let problem = headingProblem(i, headingDeg: normalHeading(live.q)) {
             poseOK = false
             cancelCapture()
@@ -227,6 +271,30 @@ final class AlignmentSession: ObservableObject {
         startCapture(label: "wheel_\(i)_\(pos.short)", strict: false) { [weak self] c in
             self?.finishWheel(i, capture: c)
         }
+    }
+
+    private func movementStatus(_ i: Int) -> (problem: (String, String)?, progress: Double?) {
+        guard i > 0, spatial.available, spatial.running,
+              let last = readings.last, let lx = last.spatialX, let lz = last.spatialZ else { return (nil, nil) }
+        guard let here = spatial.recentPosition(within: 10) else {
+            return (("Finding your position", "Keep the camera on the back of the phone uncovered for a moment as you walk up to the wheel."), nil)
+        }
+        let target = Self.order[i]
+        let moved = SpatialTracker.horizontalDistance(here, SIMD3(Float(lx), here.y, Float(lz)))
+        let needed: Double = target.isFront == last.position.isFront ? 0.9 : 1.6
+        let progress = min(1, moved / needed)
+        if moved < needed {
+            return (("Walk to the \(target.title.lowercased()) wheel",
+                     "You're still at the \(last.position.title.lowercased()) wheel. Move around the car first."), progress)
+        }
+        if i == 4, let first = readings.first, let fx = first.spatialX, let fz = first.spatialZ {
+            let fromStart = SpatialTracker.horizontalDistance(here, SIMD3(Float(fx), here.y, Float(fz)))
+            if fromStart > 0.8 {
+                return (("Go back to the first wheel",
+                         "Measure the same front left wheel you started with."), min(progress, 0.9))
+            }
+        }
+        return (nil, 1)
     }
 
     private func headingProblem(_ i: Int, headingDeg h: Double) -> (String, String)? {
@@ -250,16 +318,21 @@ final class AlignmentSession: ObservableObject {
         guard abs(camber) < 8 else {
             return retry("That doesn't look like a wheel", "Press the phone's back flat on the rim edge.")
         }
+        if movementStatus(i).problem != nil {
+            return retry("Move to the next wheel", "Walk to the \(Self.order[i].title.lowercased()) wheel first.")
+        }
         let pos = Self.order[i]
+        let here = spatial.recentPosition(within: 10)
         let reading = WheelReading(position: pos, headingDeg: c.normalHeadingDeg,
-                                   rotationDeg: c.verticalRotationDeg, time: c.time, camberDeg: camber)
+                                   rotationDeg: c.verticalRotationDeg, time: c.time, camberDeg: camber,
+                                   spatialX: here.map { Double($0.x) }, spatialZ: here.map { Double($0.z) })
         Feedback.shared.success()
         justCaptured = pos
 
         if i < 4 {
             readings.append(reading)
             Feedback.shared.say("\(pos.title) done.", force: true)
-            pause(1.4) {
+            pause(i == 3 ? 2.2 : 1.4) {
                 self.justCaptured = nil
                 self.go(.wheel(i + 1))
             }

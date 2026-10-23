@@ -4,9 +4,14 @@ struct CarDiagram: View {
     var current: WheelPosition?
     var completed: Set<WheelPosition> = []
     var result: AlignmentResult?
+    var from: WheelPosition? = nil
+    var repeatCurrent = false
+    var walking = false
+    var walkProgress: Double? = nil
     var toeExaggeration = 12.0
 
     @State private var pulse = false
+    @State private var dashPhase: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -28,9 +33,28 @@ struct CarDiagram: View {
                         .frame(width: 1.5, height: h * 0.96)
                 }
 
+                if let from, let to = current, from != to {
+                    walkPath(WalkCurve(from: from, to: to, w: w, h: h, xOff: xOff, yOff: yOff))
+                        .transition(.opacity)
+                }
+
                 ForEach(WheelPosition.allCases) { p in
                     wheel(p, width: wheelW, height: wheelH)
                         .offset(x: p.isLeft ? -xOff : xOff, y: p.isFront ? -yOff : yOff)
+                }
+
+                if walking, let from, let to = current, from != to {
+                    walker(WalkCurve(from: from, to: to, w: w, h: h, xOff: xOff, yOff: yOff), size: wheelW * 1.15)
+                        .transition(.scale.combined(with: .opacity))
+                }
+
+                if repeatCurrent, let to = current {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.system(size: wheelW * 0.8))
+                        .foregroundStyle(.black, Theme.green)
+                        .offset(x: (to.isLeft ? -xOff : xOff) + (to.isLeft ? -wheelW : wheelW),
+                                y: (to.isFront ? -yOff : yOff) - wheelH * 0.55)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
             .frame(width: w, height: h)
@@ -38,7 +62,61 @@ struct CarDiagram: View {
         .aspectRatio(0.62, contentMode: .fit)
         .onAppear {
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { dashPhase = -18 }
         }
+    }
+
+    private func walkPath(_ c: WalkCurve) -> some View {
+        let progress = CGFloat(walkProgress ?? 0)
+        let tip = c.point(0.9)
+        let dir = c.tangent(0.9)
+        return ZStack {
+            c.path
+                .stroke(Theme.green.opacity(0.45), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 12], dashPhase: dashPhase))
+            c.path
+                .trim(from: 0, to: walking ? progress : 0)
+                .stroke(Theme.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .shadow(color: Theme.green.opacity(0.6), radius: 6)
+                .animation(.easeOut(duration: 0.4), value: progress)
+            Triangle()
+                .fill(Theme.green)
+                .frame(width: 12, height: 10)
+                .rotationEffect(.radians(atan2(dir.y, dir.x) - .pi / 2))
+                .position(tip)
+                .opacity(walking ? 1 : 0.5)
+        }
+        .frame(width: c.w, height: c.h)
+    }
+
+    @ViewBuilder
+    private func walker(_ c: WalkCurve, size: CGFloat) -> some View {
+        if let p = walkProgress {
+            walkerBadge(c, t: min(0.92, max(0.04, p)), size: size)
+                .animation(.easeOut(duration: 0.45), value: p)
+        } else {
+            TimelineView(.animation) { ctx in
+                let cycle = 2.6
+                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
+                walkerBadge(c, t: 0.04 + 0.88 * t, size: size)
+            }
+        }
+    }
+
+    private func walkerBadge(_ c: WalkCurve, t: Double, size: CGFloat) -> some View {
+        let pt = c.point(t)
+        let facingLeft = c.tangent(t).x < -0.01
+        return ZStack {
+            Circle()
+                .fill(Theme.green)
+                .shadow(color: Theme.green.opacity(0.7), radius: 8)
+            Image(systemName: "figure.walk")
+                .font(.system(size: size * 0.55, weight: .bold))
+                .foregroundStyle(.black)
+                .scaleEffect(x: facingLeft ? -1 : 1, y: 1)
+        }
+        .frame(width: size, height: size)
+        .position(pt)
+        .frame(width: c.w, height: c.h)
     }
 
     private func carBody(width: CGFloat, height: CGFloat) -> some View {
@@ -105,6 +183,96 @@ struct CarDiagram: View {
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: done)
         .animation(.spring(response: 0.8, dampingFraction: 0.55), value: angle)
+    }
+}
+
+struct WalkCurve {
+    let a: CGPoint
+    let b: CGPoint
+    let control: CGPoint
+    let w: CGFloat
+    let h: CGFloat
+
+    init(from: WheelPosition, to: WheelPosition, w: CGFloat, h: CGFloat, xOff: CGFloat, yOff: CGFloat) {
+        func point(_ p: WheelPosition) -> CGPoint {
+            CGPoint(x: w / 2 + (p.isLeft ? -xOff : xOff), y: h / 2 + (p.isFront ? -yOff : yOff))
+        }
+        a = point(from)
+        b = point(to)
+        if from.isFront == to.isFront {
+            control = CGPoint(x: w / 2, y: from.isFront ? h * -0.08 : h * 1.08)
+        } else {
+            control = CGPoint(x: from.isLeft ? w * -0.02 : w * 1.02, y: h / 2)
+        }
+        self.w = w
+        self.h = h
+    }
+
+    var path: Path {
+        Path { p in
+            p.move(to: a)
+            p.addQuadCurve(to: b, control: control)
+        }
+    }
+
+    func point(_ t: Double) -> CGPoint {
+        let t = CGFloat(t)
+        let u = 1 - t
+        return CGPoint(x: u * u * a.x + 2 * u * t * control.x + t * t * b.x,
+                       y: u * u * a.y + 2 * u * t * control.y + t * t * b.y)
+    }
+
+    func tangent(_ t: Double) -> CGPoint {
+        let t = CGFloat(t)
+        return CGPoint(x: 2 * (1 - t) * (control.x - a.x) + 2 * t * (b.x - control.x),
+                       y: 2 * (1 - t) * (control.y - a.y) + 2 * t * (b.y - control.y))
+    }
+}
+
+struct WalkPanel: View {
+    let to: WheelPosition
+    let progress: Double?
+    let closing: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(Theme.green.opacity(0.12))
+                Image(systemName: "figure.walk")
+                    .font(.system(size: 46, weight: .semibold))
+                    .foregroundStyle(Theme.green)
+                    .phaseAnimator([false, true]) { content, step in
+                        content
+                            .offset(x: step ? 5 : -5, y: step ? -3 : 0)
+                            .rotationEffect(.degrees(step ? 4 : -4))
+                    } animation: { _ in .easeInOut(duration: 0.38) }
+            }
+            .frame(width: 100, height: 100)
+
+            Text(closing ? "Back to" : "Walk to")
+                .font(.caption)
+                .foregroundStyle(Theme.muted)
+            Text(to.short)
+                .font(.title.bold())
+
+            if let progress {
+                VStack(spacing: 4) {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.1))
+                            Capsule().fill(Theme.green)
+                                .frame(width: max(8, g.size.width * progress))
+                                .animation(.easeOut(duration: 0.4), value: progress)
+                        }
+                    }
+                    .frame(width: 90, height: 6)
+                    Text(progress >= 1 ? "You're there" : "Keep going")
+                        .font(.caption2)
+                        .foregroundStyle(progress >= 1 ? Theme.green : Theme.faint)
+                }
+            }
+        }
+        .frame(width: 130)
     }
 }
 

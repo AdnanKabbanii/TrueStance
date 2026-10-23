@@ -229,21 +229,53 @@ struct WheelStep: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.largeTitle.bold())
                         .contentTransition(.opacity)
-                    Text("Wheel \(min((session.wheelIndex ?? 0) + 1, 5)) of 5")
-                        .foregroundStyle(Theme.muted)
+                    Text(verbatim: session.isClosingStep ? "Final check · repeat the first wheel" : "Wheel \((session.wheelIndex ?? 0) + 1) of 4")
+                        .foregroundStyle(session.isClosingStep ? Theme.green : Theme.muted)
                 }
                 Spacer()
             }
             .padding(.top, 6)
 
             HStack(spacing: 16) {
-                CarDiagram(current: session.currentWheel, completed: session.completedWheels)
+                CarDiagram(current: session.currentWheel, completed: session.completedWheels,
+                           from: session.justCaptured == nil ? session.previousWheel : nil,
+                           repeatCurrent: session.isClosingStep,
+                           walking: session.walking && session.justCaptured == nil,
+                           walkProgress: session.walkProgress)
                     .frame(maxHeight: 280)
-                VStack(spacing: 18) {
-                    RimIllustration(active: session.poseOK)
-                    CaptureRing(progress: progress, active: session.poseOK,
-                                tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
+                ZStack {
+                    if session.walking && session.justCaptured == nil, let to = session.currentWheel {
+                        WalkPanel(to: to, progress: session.walkProgress, closing: session.isClosingStep)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
+                                                    removal: .move(edge: .bottom).combined(with: .opacity)))
+                    } else {
+                        VStack(spacing: 18) {
+                            RimIllustration(active: session.poseOK)
+                            CaptureRing(progress: progress, active: session.poseOK,
+                                        tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
+                        }
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    }
                 }
+                .animation(.spring(response: 0.5, dampingFraction: 0.75), value: session.walking)
+            }
+
+            if session.isClosingStep && session.justCaptured == nil {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.title2)
+                        .foregroundStyle(Theme.green)
+                        .symbolEffect(.pulse)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Why measure it twice?").font(.headline)
+                        Text("Your phone's motion sensor drifts a little as you walk. Measuring the first wheel again shows exactly how much, so TrueStance can remove it from every wheel.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card(highlight: Theme.green.opacity(0.5))
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             GuidanceCard(guidance: capturedGuidance ?? session.guidance)
@@ -260,7 +292,7 @@ struct WheelStep: View {
                 .transition(.opacity)
             }
             Spacer(minLength: 0)
-            Text("Walk clockwise: FL → FR → RR → RL → FL")
+            Text("Walk around the car: FL → FR → RR → RL → back to FL")
                 .font(.caption)
                 .foregroundStyle(Theme.faint)
                 .padding(.bottom, 8)
@@ -271,11 +303,17 @@ struct WheelStep: View {
 
     private var title: String {
         guard let i = session.wheelIndex else { return "" }
-        return i == 4 ? "Front left again" : AlignmentSession.order[i].title
+        return i == 4 ? "Front left, again" : AlignmentSession.order[i].title
     }
 
     private var capturedGuidance: Guidance? {
         guard let w = session.justCaptured else { return nil }
+        if session.isClosingStep {
+            return Guidance(title: "All four wheels done", detail: "Working out your results…", tone: .ok)
+        }
+        if session.wheelIndex == 3 {
+            return Guidance(title: "\(w.title) captured", detail: "One last step: back to the front left wheel.", tone: .ok)
+        }
         return Guidance(title: "\(w.title) captured", detail: "Nice. Move to the next wheel.", tone: .ok)
     }
 
