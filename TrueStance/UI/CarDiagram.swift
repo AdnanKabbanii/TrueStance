@@ -4,9 +4,12 @@ struct CarDiagram: View {
     var current: WheelPosition?
     var completed: Set<WheelPosition> = []
     var result: AlignmentResult?
+    var from: WheelPosition? = nil
+    var repeatCurrent = false
     var toeExaggeration = 12.0
 
     @State private var pulse = false
+    @State private var dashPhase: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -28,9 +31,22 @@ struct CarDiagram: View {
                         .frame(width: 1.5, height: h * 0.96)
                 }
 
+                if let from, let to = current, from != to {
+                    walkPath(from: from, to: to, w: w, h: h, xOff: xOff, yOff: yOff)
+                }
+
                 ForEach(WheelPosition.allCases) { p in
                     wheel(p, width: wheelW, height: wheelH)
                         .offset(x: p.isLeft ? -xOff : xOff, y: p.isFront ? -yOff : yOff)
+                }
+
+                if repeatCurrent, let to = current {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.system(size: wheelW * 0.8))
+                        .foregroundStyle(.black, Theme.green)
+                        .offset(x: (to.isLeft ? -xOff : xOff) + (to.isLeft ? -wheelW : wheelW),
+                                y: (to.isFront ? -yOff : yOff) - wheelH * 0.55)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
             .frame(width: w, height: h)
@@ -38,7 +54,29 @@ struct CarDiagram: View {
         .aspectRatio(0.62, contentMode: .fit)
         .onAppear {
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { dashPhase = -18 }
         }
+    }
+
+    private func walkPath(from: WheelPosition, to: WheelPosition, w: CGFloat, h: CGFloat,
+                          xOff: CGFloat, yOff: CGFloat) -> some View {
+        func point(_ p: WheelPosition) -> CGPoint {
+            CGPoint(x: w / 2 + (p.isLeft ? -xOff : xOff), y: h / 2 + (p.isFront ? -yOff : yOff))
+        }
+        let a = point(from)
+        let b = point(to)
+        let control: CGPoint
+        if from.isFront == to.isFront {
+            control = CGPoint(x: w / 2, y: from.isFront ? h * -0.08 : h * 1.08)
+        } else {
+            control = CGPoint(x: from.isLeft ? w * -0.02 : w * 1.02, y: h / 2)
+        }
+        return Path { p in
+            p.move(to: a)
+            p.addQuadCurve(to: b, control: control)
+        }
+        .stroke(Theme.green.opacity(0.8), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 12], dashPhase: dashPhase))
+        .frame(width: w, height: h)
     }
 
     private func carBody(width: CGFloat, height: CGFloat) -> some View {

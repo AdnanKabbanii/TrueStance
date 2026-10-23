@@ -70,6 +70,8 @@ struct WheelReading: Codable, Equatable {
     var rotationDeg: Double
     var time: Double
     var camberDeg: Double
+    var spatialX: Double?
+    var spatialZ: Double?
 }
 
 struct WheelResult: Codable, Hashable, Identifiable {
