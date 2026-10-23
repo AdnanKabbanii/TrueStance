@@ -81,7 +81,7 @@ struct CarDiagram: View {
             Triangle()
                 .fill(Theme.green)
                 .frame(width: 12, height: 10)
-                .rotationEffect(.radians(atan2(dir.y, dir.x) - .pi / 2))
+                .rotationEffect(.radians(Double(atan2(dir.y, dir.x)) - Double.pi / 2))
                 .position(tip)
                 .opacity(walking ? 1 : 0.5)
         }
