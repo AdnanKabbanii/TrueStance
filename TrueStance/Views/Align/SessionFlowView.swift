@@ -239,13 +239,25 @@ struct WheelStep: View {
             HStack(spacing: 16) {
                 CarDiagram(current: session.currentWheel, completed: session.completedWheels,
                            from: session.justCaptured == nil ? session.previousWheel : nil,
-                           repeatCurrent: session.isClosingStep)
+                           repeatCurrent: session.isClosingStep,
+                           walking: session.walking && session.justCaptured == nil,
+                           walkProgress: session.walkProgress)
                     .frame(maxHeight: 280)
-                VStack(spacing: 18) {
-                    RimIllustration(active: session.poseOK)
-                    CaptureRing(progress: progress, active: session.poseOK,
-                                tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
+                ZStack {
+                    if session.walking && session.justCaptured == nil, let to = session.currentWheel {
+                        WalkPanel(to: to, progress: session.walkProgress, closing: session.isClosingStep)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
+                                                    removal: .move(edge: .bottom).combined(with: .opacity)))
+                    } else {
+                        VStack(spacing: 18) {
+                            RimIllustration(active: session.poseOK)
+                            CaptureRing(progress: progress, active: session.poseOK,
+                                        tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
+                        }
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    }
                 }
+                .animation(.spring(response: 0.5, dampingFraction: 0.75), value: session.walking)
             }
 
             if session.isClosingStep && session.justCaptured == nil {
