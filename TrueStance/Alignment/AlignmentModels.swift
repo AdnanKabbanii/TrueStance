@@ -47,30 +47,58 @@ enum SpecStatus: Int, Codable, Comparable {
     static func < (a: SpecStatus, b: SpecStatus) -> Bool { a.rawValue < b.rawValue }
 }
 
+struct VehicleIdentity: Codable, Hashable {
+    var vin: String?
+    var year: String = ""
+    var make: String = ""
+    var model: String = ""
+    var trim: String = ""
+    var body: String = ""
+    var drive: String = ""
+
+    var title: String {
+        [year, make, model, trim].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var isEmpty: Bool { year.isEmpty && make.isEmpty && model.isEmpty }
+}
+
 struct VehicleProfile: Codable, Hashable {
     var name = ""
+    var vehicle: VehicleIdentity?
     var tireSize: String?
+    var specSource: String?
+    var specConfidence: String?
     var frontCamber: SpecRange?
     var rearCamber: SpecRange?
     var frontTotalToe: SpecRange?
     var rearTotalToe: SpecRange?
     var maxCrossCamber: Double?
 
-    var displayName: String { name.trimmingCharacters(in: .whitespaces).isEmpty ? "Your car" : name }
+    var displayName: String {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty { return n }
+        if let v = vehicle, !v.isEmpty { return v.title }
+        return "Your car"
+    }
     var hasSpecs: Bool { frontCamber != nil || rearCamber != nil || frontTotalToe != nil || rearTotalToe != nil }
     var tireDiameterMM: Double? { tireSize.flatMap(TireSize.diameterMM) }
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case name, tireSize, frontCamber, rearCamber, frontTotalToe, rearTotalToe, maxCrossCamber
+        case name, vehicle, tireSize, specSource, specConfidence
+        case frontCamber, rearCamber, frontTotalToe, rearTotalToe, maxCrossCamber
         case specsAreGeneric
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        vehicle = try c.decodeIfPresent(VehicleIdentity.self, forKey: .vehicle)
         tireSize = try c.decodeIfPresent(String.self, forKey: .tireSize)
+        specSource = try c.decodeIfPresent(String.self, forKey: .specSource)
+        specConfidence = try c.decodeIfPresent(String.self, forKey: .specConfidence)
         if try c.decodeIfPresent(Bool.self, forKey: .specsAreGeneric) == true { return }
         frontCamber = try c.decodeIfPresent(SpecRange.self, forKey: .frontCamber)
         rearCamber = try c.decodeIfPresent(SpecRange.self, forKey: .rearCamber)
@@ -82,7 +110,10 @@ struct VehicleProfile: Codable, Hashable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(vehicle, forKey: .vehicle)
         try c.encodeIfPresent(tireSize, forKey: .tireSize)
+        try c.encodeIfPresent(specSource, forKey: .specSource)
+        try c.encodeIfPresent(specConfidence, forKey: .specConfidence)
         try c.encodeIfPresent(frontCamber, forKey: .frontCamber)
         try c.encodeIfPresent(rearCamber, forKey: .rearCamber)
         try c.encodeIfPresent(frontTotalToe, forKey: .frontTotalToe)
