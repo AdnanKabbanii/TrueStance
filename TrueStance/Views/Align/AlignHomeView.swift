@@ -54,10 +54,10 @@ struct AlignHomeView: View {
                     .frame(width: 44, height: 44)
                     .background(Theme.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(store.profile.name).font(.headline).foregroundStyle(.white)
-                    Text(store.profile.specsAreGeneric ? "Generic specs · tap to enter yours" : "Your car's specs")
+                    Text(store.profile.displayName).font(.headline).foregroundStyle(.white)
+                    Text(store.profile.hasSpecs ? "Alignment specs added" : "No specs yet · tap to add your car's")
                         .font(.caption)
-                        .foregroundStyle(store.profile.specsAreGeneric ? Theme.amber : Theme.muted)
+                        .foregroundStyle(store.profile.hasSpecs ? Theme.muted : Theme.amber)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Theme.faint)
@@ -133,8 +133,9 @@ struct AlignHomeView: View {
 
 func verdictTitle(_ r: AlignmentResult) -> String {
     switch r.overall {
-    case .good: "Alignment looks good"
-    case .marginal: "Close to the limits"
-    case .bad: "Alignment recommended"
+    case .good?: "Alignment looks good"
+    case .marginal?: "Close to the limits"
+    case .bad?: "Alignment recommended"
+    case nil: "Measurement complete"
     }
 }

@@ -12,7 +12,9 @@ final class AlignmentStore: ObservableObject {
     private let historyURL = FileStore.documents.appendingPathComponent("history.json")
 
     init() {
-        profile = Self.load(VehicleProfile.self, key: "profile") ?? VehicleProfile()
+        var loaded = Self.load(VehicleProfile.self, key: "profile") ?? VehicleProfile()
+        if loaded.name == "My car" { loaded.name = "" }
+        profile = loaded
         voiceEnabled = UserDefaults.standard.object(forKey: "voiceEnabled") as? Bool ?? true
         if let data = try? Data(contentsOf: historyURL),
            let items = try? JSONDecoder().decode([AlignmentResult].self, from: data) {

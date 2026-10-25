@@ -357,7 +357,13 @@ final class AlignmentSession: ObservableObject {
         }
         result = r
         store.add(r)
-        Feedback.shared.say(r.overall == .good ? "All done. Your alignment looks good." : "All done. Some angles are out of range.", force: true)
+        let summary: String
+        switch r.overall {
+        case .good?: summary = "All done. Your alignment looks good."
+        case nil: summary = "All done. Add your car's alignment specs to see if it's in range."
+        default: summary = "All done. Some angles are out of range."
+        }
+        Feedback.shared.say(summary, force: true)
         pause(1.2) {
             self.justCaptured = nil
             self.go(.results)

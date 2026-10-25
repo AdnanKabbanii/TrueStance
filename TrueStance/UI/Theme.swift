@@ -15,11 +15,12 @@ enum Theme {
         colors: [Color(white: 0.78), Color(white: 0.52), Color(white: 0.70)],
         startPoint: .topLeading, endPoint: .bottomTrailing)
 
-    static func color(_ s: SpecStatus) -> Color {
+    static func color(_ s: SpecStatus?) -> Color {
         switch s {
-        case .good: green
-        case .marginal: amber
-        case .bad: red
+        case .good?: green
+        case .marginal?: amber
+        case .bad?: red
+        case nil: Color(white: 0.82)
         }
     }
 

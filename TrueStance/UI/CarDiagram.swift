@@ -144,8 +144,7 @@ struct CarDiagram: View {
         let done = completed.contains(p)
         let color: Color = {
             if let r = result {
-                let toeStatus = p.isFront ? r.frontToeStatus : r.rearToeStatus
-                return Theme.color(max(toeStatus, r.camberStatus(p)))
+                return Theme.color(r.wheelStatus(p))
             }
             if done { return Theme.green }
             if isCurrent { return .white }

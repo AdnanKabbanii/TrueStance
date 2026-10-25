@@ -31,7 +31,7 @@ struct ResultsView: View {
 
     private var verdict: some View {
         HStack(spacing: 14) {
-            Image(systemName: result.overall == .good ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: verdictIcon)
                 .font(.system(size: 34))
                 .foregroundStyle(Theme.color(result.overall))
                 .symbolEffect(.bounce, value: appeared)
@@ -44,11 +44,20 @@ struct ResultsView: View {
         .card(highlight: Theme.color(result.overall).opacity(0.6))
     }
 
+    private var verdictIcon: String {
+        switch result.overall {
+        case .good?: "checkmark.seal.fill"
+        case nil: "ruler"
+        default: "exclamationmark.triangle.fill"
+        }
+    }
+
     private var verdictDetail: String {
         switch result.overall {
-        case .good: "Every angle is inside \(result.profile.specsAreGeneric ? "typical" : "your car's") range."
-        case .marginal: "Some angles are just outside the range. Worth keeping an eye on."
-        case .bad: "At least one angle is clearly out of range. A shop alignment is worth it."
+        case .good?: "Every angle is inside your car's range."
+        case .marginal?: "Some angles are just outside the range. Worth keeping an eye on."
+        case .bad?: "At least one angle is clearly out of range. A shop alignment is worth it."
+        case nil: "Add your car's alignment specs to see whether each angle is in range."
         }
     }
 
@@ -109,11 +118,15 @@ struct ResultsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-        .onTapGesture { withAnimation { showMM.toggle() } }
+        .onTapGesture {
+            guard result.profile.tireDiameterMM != nil else { return }
+            withAnimation { showMM.toggle() }
+        }
     }
 
     private func toeText(_ deg: Double) -> String {
-        showMM ? "\(signed(result.toeMM(deg), 1)) mm" : "\(signed(deg))°"
+        if showMM, let mm = result.toeMM(deg) { return "\(signed(mm, 1)) mm" }
+        return "\(signed(deg))°"
     }
 
     private var axleCard: some View {
@@ -127,9 +140,11 @@ struct ResultsView: View {
                 Spacer()
                 Text("\(fmt(abs(result.frontCrossCamber), 2))°")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(abs(result.frontCrossCamber) > result.profile.maxCrossCamber ? Theme.amber : .white)
+                    .foregroundStyle(abs(result.frontCrossCamber) > (result.profile.maxCrossCamber ?? .infinity) ? Theme.amber : .white)
             }
-            Text("Tap a wheel to switch toe between degrees and millimetres. Positive toe = toe-in.")
+            Text(result.profile.tireDiameterMM == nil
+                 ? "Positive toe = toe-in. Add your tyre size to see toe in millimetres."
+                 : "Tap a wheel to switch toe between degrees and millimetres. Positive toe = toe-in.")
                 .font(.caption2)
                 .foregroundStyle(Theme.faint)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,11 +152,13 @@ struct ResultsView: View {
         .card()
     }
 
-    private func axleRow(_ title: String, _ value: Double, _ spec: SpecRange, _ status: SpecStatus) -> some View {
+    private func axleRow(_ title: String, _ value: Double, _ spec: SpecRange?, _ status: SpecStatus?) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text("Range \(signed(spec.min))° to \(signed(spec.max))°").font(.caption).foregroundStyle(Theme.faint)
+                if let spec {
+                    Text("Range \(signed(spec.min))° to \(signed(spec.max))°").font(.caption).foregroundStyle(Theme.faint)
+                }
             }
             Spacer()
             Text(toeText(value))
