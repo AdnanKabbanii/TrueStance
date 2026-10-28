@@ -1,0 +1,33 @@
+{
+  "identifier" : "6E0C5A12",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "6.99",
+      "familyShareable" : false,
+      "internalID" : "7B2D9F41",
+      "localizations" : [
+        {
+          "description" : "Unlimited checks, history, before and after comparison, PDF reports, multiple cars and reminders.",
+          "displayName" : "TrueStance Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.kabbani.truestance.pro",
+      "referenceName" : "TrueStance Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

@@ -22,12 +22,14 @@ struct VehicleView: View {
     @State private var pasteMessage: (text: String, ok: Bool)?
     @State private var pasteWarnings: [String] = []
     @State private var highlight = false
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
             Form {
                 identifySection
                 tyreSection
+                if !builtInMatches.isEmpty { builtInSection }
                 aiSection
                 specsSection
                 if let problem = fields.problem {
@@ -38,6 +40,21 @@ struct VehicleView: View {
                 Section("Guidance") {
                     Toggle("Voice prompts", isOn: $store.voiceEnabled)
                 }
+                if store.vehicles.count > 1 {
+                    Section {
+                        Button("Delete this car", role: .destructive) { confirmDelete = true }
+                    } footer: {
+                        Text("Past checks stay in History.")
+                    }
+                }
+            }
+            .confirmationDialog("Delete \(store.profile.displayName)?", isPresented: $confirmDelete,
+                                titleVisibility: .visible) {
+                Button("Delete car", role: .destructive) {
+                    store.deleteVehicle(store.profile.id)
+                    dismiss()
+                }
+                Button("Keep it", role: .cancel) {}
             }
             .navigationTitle("Your car")
             .navigationBarTitleDisplayMode(.inline)
@@ -158,6 +175,45 @@ struct VehicleView: View {
                  ? "Look up your VIN or enter the car first."
                  : "Copy the prompt, ask any AI assistant, then copy its whole reply and paste it here. AI can be wrong: check the numbers against your manual or a shop printout.")
         }
+    }
+
+    private var builtInMatches: [SpecEntry] { SpecDatabase.match(vehicle) }
+
+    private var builtInSection: some View {
+        Section {
+            ForEach(builtInMatches) { entry in
+                Button { apply(entry) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("Use built-in specs", systemImage: "checkmark.seal")
+                            .font(.headline)
+                        Text(entry.source).font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        } header: {
+            Text("Built-in specs")
+        } footer: {
+            Text("Factory specs for your car from TrueStance's own database. Review them below, then Save.")
+        }
+    }
+
+    private func apply(_ e: SpecEntry) {
+        fields.frontCamberMin = e.frontCamber?.min
+        fields.frontCamberMax = e.frontCamber?.max
+        fields.rearCamberMin = e.rearCamber?.min
+        fields.rearCamberMax = e.rearCamber?.max
+        fields.frontToeMin = e.frontTotalToe?.min
+        fields.frontToeMax = e.frontTotalToe?.max
+        fields.rearToeMin = e.rearTotalToe?.min
+        fields.rearToeMax = e.rearTotalToe?.max
+        fields.crossCamber = e.maxCrossCamber
+        specSource = e.source
+        specConfidence = "from built-in database"
+        pasteMessage = nil
+        pasteWarnings = []
+        Feedback.shared.success()
+        highlight = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { highlight = false }
     }
 
     private var specsSection: some View {
@@ -332,6 +388,7 @@ struct VehicleView: View {
 
     private func save() {
         var p = VehicleProfile()
+        p.id = store.profile.id
         p.name = name.trimmingCharacters(in: .whitespaces)
         var v = vehicle
         let cleanedVIN = VINDecoder.clean(vin)

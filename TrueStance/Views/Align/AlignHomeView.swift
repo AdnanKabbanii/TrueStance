@@ -3,8 +3,10 @@ import SwiftUI
 struct AlignHomeView: View {
     @EnvironmentObject var hub: SensorHub
     @EnvironmentObject var store: AlignmentStore
+    @EnvironmentObject var pro: ProStore
     @State private var showSession = false
     @State private var showVehicle = false
+    @State private var showPaywall = false
     @State private var openResult: AlignmentResult?
 
     var body: some View {
@@ -24,6 +26,7 @@ struct AlignHomeView: View {
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showVehicle) { VehicleView() }
+            .sheet(isPresented: $showPaywall) { PaywallView() }
             .fullScreenCover(isPresented: $showSession) {
                 SessionFlowView(hub: hub, store: store)
             }
@@ -46,24 +49,61 @@ struct AlignHomeView: View {
     }
 
     private var vehicleCard: some View {
-        Button { showVehicle = true } label: {
-            HStack(spacing: 14) {
-                SportsCarFront()
-                    .padding(8)
-                    .frame(width: 52, height: 44)
-                    .background(Theme.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(store.profile.displayName).font(.headline).foregroundStyle(.white)
-                    Text(store.profile.hasSpecs ? "Alignment specs added" : "No specs yet · tap to add your car's")
-                        .font(.caption)
-                        .foregroundStyle(store.profile.hasSpecs ? Theme.muted : Theme.amber)
+        HStack(spacing: 10) {
+            Button { showVehicle = true } label: {
+                HStack(spacing: 14) {
+                    SportsCarFront()
+                        .padding(8)
+                        .frame(width: 52, height: 44)
+                        .background(Theme.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.profile.displayName).font(.headline).foregroundStyle(.white)
+                        Text(store.profile.hasSpecs ? "Alignment specs added" : "No specs yet · tap to add your car's")
+                            .font(.caption)
+                            .foregroundStyle(store.profile.hasSpecs ? Theme.muted : Theme.amber)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer()
                 }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.faint)
             }
-            .card()
+            .buttonStyle(.plain)
+
+            Menu {
+                ForEach(store.vehicles) { v in
+                    Button {
+                        store.select(v.id)
+                    } label: {
+                        if v.id == store.profile.id {
+                            Label(v.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(v.displayName)
+                        }
+                    }
+                }
+                Divider()
+                Button(action: addVehicle) {
+                    Label(pro.isPro ? "Add a car" : "Add a car (Pro)", systemImage: "plus")
+                }
+            } label: {
+                Image(systemName: "chevron.up.chevron.down")
+                    .foregroundStyle(Theme.faint)
+                    .frame(width: 32, height: 44)
+            }
+            .accessibilityLabel("Switch car")
         }
-        .buttonStyle(.plain)
+        .card()
+    }
+
+    private func addVehicle() {
+        guard pro.isPro else { showPaywall = true; return }
+        store.addVehicle()
+        showVehicle = true
+    }
+
+    private var canStart: Bool { pro.isPro || !store.freeCheckUsed }
+
+    private func start() {
+        if canStart { showSession = true } else { showPaywall = true }
     }
 
     private var startCard: some View {
@@ -74,13 +114,22 @@ struct AlignHomeView: View {
                 .font(.callout)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
-            Button {
-                showSession = true
-            } label: {
-                Label("Start alignment check", systemImage: "play.fill")
+            Button(action: start) {
+                if canStart {
+                    Label("Start alignment check", systemImage: "play.fill")
+                } else {
+                    Label("Unlock more checks", systemImage: "lock.fill")
+                }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(!hub.sensorsAvailable)
+            .disabled(canStart && !hub.sensorsAvailable)
+            if !pro.isPro {
+                Text(store.freeCheckUsed
+                     ? "Your free check is used. TrueStance Pro unlocks unlimited checks."
+                     : "Your first full check is free.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.faint)
+            }
         }
         .card()
     }

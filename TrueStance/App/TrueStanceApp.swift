@@ -4,6 +4,8 @@ import SwiftUI
 struct TrueStanceApp: App {
     @StateObject private var hub = SensorHub()
     @StateObject private var store = AlignmentStore()
+    @StateObject private var pro = ProStore()
+    @AppStorage("onboardingDone") private var onboardingDone = false
 
     var body: some Scene {
         WindowGroup {
@@ -12,13 +14,17 @@ struct TrueStanceApp: App {
                     .tabItem { Label("Align", systemImage: "car.side") }
                 HistoryView()
                     .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                LabView()
-                    .tabItem { Label("Lab", systemImage: "flask") }
+                MoreView()
+                    .tabItem { Label("More", systemImage: "ellipsis.circle") }
             }
             .tint(Theme.green)
             .preferredColorScheme(.dark)
             .environmentObject(hub)
             .environmentObject(store)
+            .environmentObject(pro)
+            .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { _ in })) {
+                OnboardingView { onboardingDone = true }
+            }
             .onAppear {
                 hub.start()
                 Feedback.shared.voiceEnabled = store.voiceEnabled

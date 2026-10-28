@@ -11,6 +11,18 @@ accelerometer and gyro can support ±0.05° camber and toe measurements.
 | Record | 100 Hz raw CSV logging, timed static runs, markers | |
 | Files | Share or delete recordings and `results.csv` | |
 
+## Release setup
+
+- **Pro unlock:** a non-consumable in-app purchase with product ID `com.kabbani.truestance.pro`. Create it in App Store Connect
+  (Monetization, In-App Purchases) and submit it with the first build. For local testing select `Config/Products.storekit`
+  under Edit Scheme, Run, Options, StoreKit Configuration.
+- **Free tier:** one full check. Pro adds unlimited checks, before and after, PDF reports, toe in mm, repeatability,
+  multiple cars and reminders.
+- **Built-in specs:** `TrueStance/Alignment/specs.json` is empty on purpose. Add only entries you have verified against a
+  published source, each with a `source`. See `SpecEntry` for the format.
+- **Privacy policy:** `docs/privacy-policy.md`. Host it and add the URL and a support email in App Store Connect.
+- **Developer tools:** the Lab is hidden. Tap the version number in More five times to show it.
+
 ## Layout
 
 ```

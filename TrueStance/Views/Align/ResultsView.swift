@@ -2,12 +2,15 @@ import SwiftUI
 
 struct ResultsView: View {
     @EnvironmentObject var store: AlignmentStore
+    @EnvironmentObject var pro: ProStore
     let result: AlignmentResult
     var onRemeasure: (() -> Void)?
     var onDone: (() -> Void)?
 
     @State private var appeared = false
     @State private var showMM = false
+    @State private var showPaywall = false
+    @State private var pdfURL: URL?
 
     var body: some View {
         ScrollView {
@@ -16,9 +19,11 @@ struct ResultsView: View {
                 findingsCard
                 diagramCard
                 wheelGrid
-                changesCard
+                if pro.isPro { changesCard }
                 axleCard
+                if pro.isPro { repeatabilityCard }
                 qualityCard
+                if pro.isPro { shareCard } else { proTeaser }
                 if onRemeasure != nil || onDone != nil { actions }
             }
             .padding(20)
@@ -26,12 +31,74 @@ struct ResultsView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(result.date.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPaywall, onDismiss: { preparePDF() }) { PaywallView() }
         .onAppear {
             withAnimation(.spring(response: 0.9, dampingFraction: 0.6).delay(0.3)) { appeared = true }
+            preparePDF()
         }
+        .onChange(of: store.referenceIDs) { preparePDF() }
     }
 
     private var review: AlignmentReview { store.review(for: result) }
+    private var repeatability: Repeatability? { Repeatability.compute(for: result, in: store.history) }
+
+    private func preparePDF() {
+        guard pro.isPro else { return }
+        let name = "TrueStance \(result.vehicleName) \(result.date.formatted(date: .numeric, time: .omitted))"
+        pdfURL = ReportExporter.pdf(ReportView(result: result, review: review, repeatability: repeatability),
+                                    fileName: name)
+    }
+
+    private var repeatabilityCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Repeatability").font(.headline)
+                Spacer()
+                if let r = repeatability {
+                    StatusChip(text: "\(r.score)/100 · \(r.label)", color: Theme.color(r.status))
+                }
+            }
+            if let r = repeatability {
+                Text("\(r.count) checks made within a few hours agree to within \(fmt(r.spreadDeg, 2))°.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            } else {
+                Text("Measure the car twice in a row to see how well the readings agree. Tight agreement means you can trust the numbers.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    @ViewBuilder private var shareCard: some View {
+        if let pdfURL {
+            ShareLink(item: pdfURL) {
+                Label("Share PDF report", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var proTeaser: some View {
+        Button { showPaywall = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "lock.open.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.green)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Get more from this check").font(.subheadline.bold()).foregroundStyle(.white)
+                    Text("Before and after, a PDF report for your mechanic, toe in mm and a repeatability score.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.faint)
+            }
+            .card(highlight: Theme.green.opacity(0.4))
+        }
+        .buttonStyle(.plain)
+    }
 
     private var verdict: some View {
         let r = review
@@ -207,12 +274,13 @@ struct ResultsView: View {
         .card(highlight: border == .good ? nil : Theme.color(border).opacity(0.7))
         .onTapGesture {
             guard result.profile.tireDiameterMM != nil else { return }
+            guard pro.isPro else { showPaywall = true; return }
             withAnimation { showMM.toggle() }
         }
     }
 
     private func toeText(_ deg: Double) -> String {
-        if showMM, let mm = result.toeMM(deg) { return "\(signed(mm, 1)) mm" }
+        if showMM, pro.isPro, let mm = result.toeMM(deg) { return "\(signed(mm, 1)) mm" }
         return "\(signed(deg))°"
     }
 
@@ -229,14 +297,21 @@ struct ResultsView: View {
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(abs(result.frontCrossCamber) > (result.profile.maxCrossCamber ?? .infinity) ? Theme.amber : .white)
             }
-            Text(result.profile.tireDiameterMM == nil
-                 ? "Positive toe = toe-in. Add your tyre size to see toe in millimetres."
-                 : "Tap a wheel to switch toe between degrees and millimetres. Positive toe = toe-in.")
+            Text(mmHint)
                 .font(.caption2)
                 .foregroundStyle(Theme.faint)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .card()
+    }
+
+    private var mmHint: String {
+        if result.profile.tireDiameterMM == nil {
+            return "Positive toe = toe-in. Add your tyre size to see toe in millimetres."
+        }
+        return pro.isPro
+            ? "Tap a wheel to switch toe between degrees and millimetres. Positive toe = toe-in."
+            : "Positive toe = toe-in. Pro shows toe in millimetres."
     }
 
     private func axleRow(_ title: String, _ value: Double, _ spec: SpecRange?, _ status: SpecStatus?) -> some View {

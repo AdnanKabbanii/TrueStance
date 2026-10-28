@@ -63,7 +63,8 @@ struct VehicleIdentity: Codable, Hashable {
     var isEmpty: Bool { year.isEmpty && make.isEmpty && model.isEmpty }
 }
 
-struct VehicleProfile: Codable, Hashable {
+struct VehicleProfile: Codable, Hashable, Identifiable {
+    var id = UUID()
     var name = ""
     var vehicle: VehicleIdentity?
     var tireSize: String?
@@ -87,14 +88,15 @@ struct VehicleProfile: Codable, Hashable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case name, vehicle, tireSize, specSource, specConfidence
+        case id, name, vehicle, tireSize, specSource, specConfidence
         case frontCamber, rearCamber, frontTotalToe, rearTotalToe, maxCrossCamber
         case specsAreGeneric
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name =try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         vehicle = try c.decodeIfPresent(VehicleIdentity.self, forKey: .vehicle)
         tireSize = try c.decodeIfPresent(String.self, forKey: .tireSize)
         specSource = try c.decodeIfPresent(String.self, forKey: .specSource)
@@ -109,6 +111,7 @@ struct VehicleProfile: Codable, Hashable {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(vehicle, forKey: .vehicle)
         try c.encodeIfPresent(tireSize, forKey: .tireSize)

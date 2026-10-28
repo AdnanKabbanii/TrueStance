@@ -5,11 +5,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>TrueStance uses the camera only to track where you are around the car, so it knows you've moved to the next wheel. Nothing is recorded or saved.</string>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
+	<string>TrueStance uses the camera to scan your VIN and to track where you are around the car, so it knows you've moved to the next wheel. Nothing is recorded or saved.</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
