@@ -4,6 +4,7 @@ struct CarDiagram: View {
     var current: WheelPosition?
     var completed: Set<WheelPosition> = []
     var result: AlignmentResult?
+    var statuses: [WheelPosition: SpecStatus] = [:]
     var from: WheelPosition? = nil
     var repeatCurrent = false
     var walking = false
@@ -144,7 +145,7 @@ struct CarDiagram: View {
         let done = completed.contains(p)
         let color: Color = {
             if let r = result {
-                return Theme.color(r.wheelStatus(p))
+                return Theme.color(statuses[p] ?? r.wheelStatus(p))
             }
             if done { return Theme.green }
             if isCurrent { return .white }

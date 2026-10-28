@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ResultsView: View {
+    @EnvironmentObject var store: AlignmentStore
     let result: AlignmentResult
     var onRemeasure: (() -> Void)?
     var onDone: (() -> Void)?
@@ -12,10 +13,11 @@ struct ResultsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 verdict
+                findingsCard
                 diagramCard
                 wheelGrid
+                changesCard
                 axleCard
-                if abs(result.steeringOffsetDeg) > 0.1 { steeringHint }
                 qualityCard
                 if onRemeasure != nil || onDone != nil { actions }
             }
@@ -29,42 +31,126 @@ struct ResultsView: View {
         }
     }
 
+    private var review: AlignmentReview { store.review(for: result) }
+
     private var verdict: some View {
-        HStack(spacing: 14) {
-            Image(systemName: verdictIcon)
+        let r = review
+        return HStack(spacing: 14) {
+            Image(systemName: r.overall == .good ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .font(.system(size: 34))
-                .foregroundStyle(Theme.color(result.overall))
+                .foregroundStyle(Theme.color(r.overall))
                 .symbolEffect(.bounce, value: appeared)
             VStack(alignment: .leading, spacing: 4) {
-                Text(verdictTitle(result)).font(.title2.bold())
-                Text(verdictDetail).font(.callout).foregroundStyle(Theme.muted)
+                Text(r.title).font(.title2.bold())
+                Text(verdictDetail(r)).font(.callout).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 0)
         }
-        .card(highlight: Theme.color(result.overall).opacity(0.6))
+        .card(highlight: Theme.color(r.overall).opacity(0.6))
     }
 
-    private var verdictIcon: String {
-        switch result.overall {
-        case .good?: "checkmark.seal.fill"
-        case nil: "ruler"
-        default: "exclamationmark.triangle.fill"
+    private func verdictDetail(_ r: AlignmentReview) -> String {
+        let issues = r.findings.filter { $0.status != .good }.count
+        if issues == 0 {
+            return result.profile.hasSpecs
+                ? "Left and right match and every angle is inside your car's factory spec."
+                : "Left and right match and nothing looks out of place."
+        }
+        return issues == 1 ? "One thing to look at below." : "\(issues) things to look at below."
+    }
+
+    private var findingsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("What we found").font(.headline)
+            ForEach(review.findings) { f in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: icon(for: f.status))
+                        .font(.title3)
+                        .foregroundStyle(Theme.color(f.status))
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(f.title).font(.subheadline.bold())
+                        Text(f.detail).font(.caption).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if !result.profile.hasSpecs {
+                Text("Checked by comparing left with right and against limits no road car should exceed. Add your car's factory specs to compare with those too.")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func icon(for s: SpecStatus) -> String {
+        switch s {
+        case .good: "checkmark.circle.fill"
+        case .marginal: "exclamationmark.circle.fill"
+        case .bad: "xmark.octagon.fill"
         }
     }
 
-    private var verdictDetail: String {
-        switch result.overall {
-        case .good?: "Every angle is inside your car's range."
-        case .marginal?: "Some angles are just outside the range. Worth keeping an eye on."
-        case .bad?: "At least one angle is clearly out of range. A shop alignment is worth it."
-        case nil: "Add your car's alignment specs to see whether each angle is in range."
+    @ViewBuilder
+    private var changesCard: some View {
+        let r = review
+        if r.comparesToReference, let ref = r.reference {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Since your reference check").font(.headline)
+                    Spacer()
+                    Text(ref.date.formatted(date: .abbreviated, time: .omitted))
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                    GridRow {
+                        Text("").gridColumnAlignment(.leading)
+                        Text("Camber").font(.caption).foregroundStyle(Theme.muted)
+                        Text("Toe").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    ForEach(r.changes) { c in
+                        GridRow {
+                            HStack(spacing: 6) {
+                                Circle().fill(Theme.color(c.status)).frame(width: 8, height: 8)
+                                Text(c.position.short).font(.subheadline.bold())
+                            }
+                            Text("\(signed(c.camberDelta))°").font(.subheadline.monospacedDigit())
+                                .foregroundStyle(abs(c.camberDelta) > 0.3 ? Theme.color(c.status) : .white)
+                            Text("\(signed(c.toeDelta))°").font(.subheadline.monospacedDigit())
+                                .foregroundStyle(abs(c.toeDelta) > 0.08 ? Theme.color(c.status) : .white)
+                        }
+                    }
+                }
+                Button("Use this check as my reference") { store.setReference(result) }
+                    .font(.footnote)
+                    .tint(Theme.green)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+        } else if r.isReference {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "pin.fill").foregroundStyle(Theme.green)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("This is your reference check").font(.subheadline.bold())
+                    Text("Future checks of this car will show exactly what has changed since today, such as after a pothole.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+        } else {
+            Button("Use this check as my reference") { store.setReference(result) }
+                .buttonStyle(SecondaryButtonStyle())
         }
     }
 
     private var diagramCard: some View {
         VStack(spacing: 10) {
             ZStack {
-                CarDiagram(current: nil, result: appeared ? result : nil)
+                CarDiagram(current: nil, result: appeared ? result : nil,
+                           statuses: Dictionary(uniqueKeysWithValues: WheelPosition.allCases.map { ($0, review.wheelStatus($0)) }))
                     .frame(height: 300)
                 cornerLabels
             }
@@ -101,7 +187,8 @@ struct ResultsView: View {
 
     private func wheelTile(_ p: WheelPosition) -> some View {
         let w = result.wheel(p)
-        let camberColor = Theme.color(result.camberStatus(p))
+        let camberColor: Color = result.camberStatus(p).map { Theme.color($0) } ?? .white
+        let border = review.wheelStatus(p)
         return VStack(alignment: .leading, spacing: 10) {
             Text(p.title).font(.subheadline.bold())
             VStack(alignment: .leading, spacing: 2) {
@@ -117,7 +204,7 @@ struct ResultsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .card(highlight: border == .good ? nil : Theme.color(border).opacity(0.7))
         .onTapGesture {
             guard result.profile.tireDiameterMM != nil else { return }
             withAnimation { showMM.toggle() }
@@ -163,21 +250,8 @@ struct ResultsView: View {
             Spacer()
             Text(toeText(value))
                 .font(.title3.monospacedDigit().bold())
-                .foregroundStyle(Theme.color(status))
+                .foregroundStyle(status.map { Theme.color($0) } ?? .white)
         }
-    }
-
-    private var steeringHint: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "steeringwheel").font(.title2).foregroundStyle(Theme.amber)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Steering wheel may sit off-centre").font(.headline)
-                Text("Front toe is uneven left to right by \(fmt(abs(result.steeringOffsetDeg), 2))°. The car may drive straight with the steering wheel slightly turned.")
-                    .font(.callout).foregroundStyle(Theme.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 
     private var qualityCard: some View {

@@ -116,6 +116,76 @@ struct LevelMark: View {
     }
 }
 
+/// Front view of a low, wide sports car.
+struct SportsCarFront: View {
+    var color: Color = Theme.green
+
+    var body: some View {
+        ZStack {
+            SportsCarBody().fill(color, style: FillStyle(eoFill: true))
+            SportsCarWheels().fill(color)
+        }
+        .aspectRatio(100.0 / 60.0, contentMode: .fit)
+    }
+}
+
+private struct SportsCarBody: Shape {
+    func path(in r: CGRect) -> Path {
+        let sx = r.width / 100, sy = r.height / 60
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: r.minX + x * sx, y: r.minY + y * sy)
+        }
+        var path = Path()
+        // Body: low nose, wide fenders, short sloped cabin.
+        path.move(to: p(5, 46))
+        path.addLine(to: p(5, 38))
+        path.addQuadCurve(to: p(16, 30), control: p(6, 31))
+        path.addLine(to: p(30, 26))
+        path.addLine(to: p(36, 11))
+        path.addQuadCurve(to: p(64, 11), control: p(50, 7))
+        path.addLine(to: p(70, 26))
+        path.addLine(to: p(84, 30))
+        path.addQuadCurve(to: p(95, 38), control: p(94, 31))
+        path.addLine(to: p(95, 46))
+        path.closeSubpath()
+        // Windshield.
+        path.move(to: p(39, 15))
+        path.addQuadCurve(to: p(61, 15), control: p(50, 12.5))
+        path.addLine(to: p(66, 25))
+        path.addLine(to: p(34, 25))
+        path.closeSubpath()
+        // Headlights.
+        path.move(to: p(11, 36))
+        path.addLine(to: p(30, 32))
+        path.addLine(to: p(28, 38))
+        path.addLine(to: p(11, 40))
+        path.closeSubpath()
+        path.move(to: p(89, 36))
+        path.addLine(to: p(70, 32))
+        path.addLine(to: p(72, 38))
+        path.addLine(to: p(89, 40))
+        path.closeSubpath()
+        // Air intake.
+        path.addRoundedRect(in: CGRect(x: r.minX + 36 * sx, y: r.minY + 38 * sy,
+                                       width: 28 * sx, height: 5 * sy),
+                            cornerSize: CGSize(width: 2 * sx, height: 2 * sy))
+        return path
+    }
+}
+
+private struct SportsCarWheels: Shape {
+    func path(in r: CGRect) -> Path {
+        let sx = r.width / 100, sy = r.height / 60
+        var path = Path()
+        for x in [8.0, 80.0] {
+            path.addRoundedRect(in: CGRect(x: r.minX + x * sx, y: r.minY + 42 * sy,
+                                           width: 12 * sx, height: 16 * sy),
+                                cornerSize: CGSize(width: 3 * sx, height: 3 * sy))
+        }
+        return path
+    }
+}
+
 struct Triangle: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()

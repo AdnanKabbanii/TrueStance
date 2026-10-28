@@ -29,9 +29,9 @@ struct HistoryView: View {
 
     private func row(_ r: AlignmentResult) -> some View {
         HStack(spacing: 12) {
-            Circle().fill(Theme.color(r.overall)).frame(width: 10, height: 10)
+            Circle().fill(Theme.color(store.review(for: r).overall)).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verdictTitle(r)).font(.headline)
+                Text(store.review(for: r).title).font(.headline)
                 Text("\(r.vehicleName) · \(r.date.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption).foregroundStyle(Theme.muted)
             }

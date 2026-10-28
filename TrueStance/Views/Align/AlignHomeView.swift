@@ -48,10 +48,9 @@ struct AlignHomeView: View {
     private var vehicleCard: some View {
         Button { showVehicle = true } label: {
             HStack(spacing: 14) {
-                Image(systemName: "car.side.fill")
-                    .font(.title2)
-                    .foregroundStyle(Theme.green)
-                    .frame(width: 44, height: 44)
+                SportsCarFront()
+                    .padding(8)
+                    .frame(width: 52, height: 44)
                     .background(Theme.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.profile.displayName).font(.headline).foregroundStyle(.white)
@@ -89,10 +88,10 @@ struct AlignHomeView: View {
     private func lastResultCard(_ r: AlignmentResult) -> some View {
         Button { openResult = r } label: {
             HStack(spacing: 14) {
-                Circle().fill(Theme.color(r.overall)).frame(width: 12, height: 12)
+                Circle().fill(Theme.color(store.review(for: r).overall)).frame(width: 12, height: 12)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Last check").font(.caption).foregroundStyle(Theme.muted)
-                    Text(verdictTitle(r)).font(.headline).foregroundStyle(.white)
+                    Text(store.review(for: r).title).font(.headline).foregroundStyle(.white)
                     Text(r.date.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption).foregroundStyle(Theme.faint)
                 }
@@ -131,11 +130,3 @@ struct AlignHomeView: View {
     }
 }
 
-func verdictTitle(_ r: AlignmentResult) -> String {
-    switch r.overall {
-    case .good?: "Alignment looks good"
-    case .marginal?: "Close to the limits"
-    case .bad?: "Alignment recommended"
-    case nil: "Measurement complete"
-    }
-}

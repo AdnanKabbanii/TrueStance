@@ -8,6 +8,9 @@ final class AlignmentStore: ObservableObject {
     @Published var voiceEnabled: Bool {
         didSet { UserDefaults.standard.set(voiceEnabled, forKey: "voiceEnabled") }
     }
+    @Published private(set) var referenceIDs: [String: UUID] = [:] {
+        didSet { save(referenceIDs, key: "referenceIDs") }
+    }
 
     private let historyURL = FileStore.documents.appendingPathComponent("history.json")
 
@@ -20,16 +23,35 @@ final class AlignmentStore: ObservableObject {
            let items = try? JSONDecoder().decode([AlignmentResult].self, from: data) {
             history = items
         }
+        referenceIDs = Self.load([String: UUID].self, key: "referenceIDs") ?? [:]
     }
 
     func add(_ result: AlignmentResult) {
         history.insert(result, at: 0)
+        if reference(for: result) == nil { referenceIDs[result.vehicleName] = result.id }
         persistHistory()
     }
 
     func delete(at offsets: IndexSet) {
+        let removed = offsets.map { history[$0] }
         history.remove(atOffsets: offsets)
+        for r in removed where referenceIDs[r.vehicleName] == r.id {
+            referenceIDs[r.vehicleName] = history.last { $0.vehicleName == r.vehicleName }?.id
+        }
         persistHistory()
+    }
+
+    func reference(for result: AlignmentResult) -> AlignmentResult? {
+        guard let id = referenceIDs[result.vehicleName] else { return nil }
+        return history.first { $0.id == id }
+    }
+
+    func setReference(_ result: AlignmentResult) {
+        referenceIDs[result.vehicleName] = result.id
+    }
+
+    func review(for result: AlignmentResult) -> AlignmentReview {
+        AlignmentReview(result: result, reference: reference(for: result))
     }
 
     private func persistHistory() {

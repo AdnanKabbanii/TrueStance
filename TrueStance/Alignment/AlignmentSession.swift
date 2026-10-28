@@ -358,10 +358,10 @@ final class AlignmentSession: ObservableObject {
         result = r
         store.add(r)
         let summary: String
-        switch r.overall {
-        case .good?: summary = "All done. Your alignment looks good."
-        case nil: summary = "All done. Add your car's alignment specs to see if it's in range."
-        default: summary = "All done. Some angles are out of range."
+        switch store.review(for: r).overall {
+        case .good: summary = "All done. Your alignment looks healthy."
+        case .marginal: summary = "All done. A couple of things are worth a closer look."
+        case .bad: summary = "All done. Your car needs an alignment. The details are on screen."
         }
         Feedback.shared.say(summary, force: true)
         pause(1.2) {
