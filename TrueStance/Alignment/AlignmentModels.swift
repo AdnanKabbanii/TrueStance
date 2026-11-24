@@ -96,7 +96,7 @@ struct VehicleProfile: Codable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        name =try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         vehicle = try c.decodeIfPresent(VehicleIdentity.self, forKey: .vehicle)
         tireSize = try c.decodeIfPresent(String.self, forKey: .tireSize)
         specSource = try c.decodeIfPresent(String.self, forKey: .specSource)
