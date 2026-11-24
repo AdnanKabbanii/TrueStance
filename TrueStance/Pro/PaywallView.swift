@@ -58,6 +58,22 @@ struct PaywallView: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(pro.busy || pro.product == nil)
 
+                        if pro.loadFailed {
+                            VStack(spacing: 8) {
+                                Text("The price couldn't be loaded. Check your connection, or the purchase may not be set up in App Store Connect yet.")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.amber)
+                                    .multilineTextAlignment(.center)
+                                Button("Try again") { Task { await pro.refresh() } }
+                                    .font(.subheadline)
+                                if pro.isTestBuild {
+                                    Button("Unlock Pro for testing") { pro.setTestUnlock(true) }
+                                        .font(.subheadline.bold())
+                                        .tint(Theme.green)
+                                }
+                            }
+                        }
+
                         Button("Restore purchases") { Task { await pro.restore() } }
                             .font(.subheadline)
                             .disabled(pro.busy)

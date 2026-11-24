@@ -8,7 +8,12 @@ final class ProStore: ObservableObject {
     @Published private(set) var isPro = false
     @Published private(set) var product: Product?
     @Published private(set) var busy = false
+    @Published private(set) var loadFailed = false
+    @Published private(set) var isTestBuild = false
+    @Published private(set) var testUnlock = UserDefaults.standard.bool(forKey: "testProUnlock")
     @Published var message: String?
+
+    private var ownsPurchase = false
 
     init() {
         Task { [weak self] in
@@ -16,7 +21,32 @@ final class ProStore: ObservableObject {
                 await self?.handle(update)
             }
         }
-        Task { [weak self] in await self?.refresh() }
+        Task { [weak self] in
+            await self?.detectTestBuild()
+            await self?.refresh()
+        }
+    }
+
+    func setTestUnlock(_ on: Bool) {
+        guard isTestBuild else { return }
+        testUnlock = on
+        UserDefaults.standard.set(on, forKey: "testProUnlock")
+        applyEntitlement()
+    }
+
+    private func detectTestBuild() async {
+        #if DEBUG
+        isTestBuild = true
+        #else
+        if case .verified(let app)? = try? await AppTransaction.shared {
+            isTestBuild = app.environment != .production
+        }
+        #endif
+        applyEntitlement()
+    }
+
+    private func applyEntitlement() {
+        isPro = ownsPurchase || (isTestBuild && testUnlock)
     }
 
     func refresh() async {
@@ -69,6 +99,9 @@ final class ProStore: ObservableObject {
     private func loadProduct() async {
         if let found = try? await Product.products(for: [Self.productID]).first {
             product = found
+            loadFailed = false
+        } else {
+            loadFailed = product == nil
         }
     }
 
@@ -79,7 +112,8 @@ final class ProStore: ObservableObject {
                 owned = true
             }
         }
-        isPro = owned
+        ownsPurchase = owned
+        applyEntitlement()
     }
 
     private func handle(_ update: VerificationResult<Transaction>) async {

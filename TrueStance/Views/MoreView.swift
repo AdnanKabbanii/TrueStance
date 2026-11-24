@@ -18,6 +18,7 @@ struct MoreView: View {
                 proSection
                 remindersSection
                 aboutSection
+                if pro.isTestBuild { testingSection }
                 if developerMode { developerSection }
             }
             .navigationTitle("More")
@@ -93,6 +94,21 @@ struct MoreView: View {
                     versionTaps = 0
                 }
             }
+        }
+    }
+
+    private var testingSection: some View {
+        Section {
+            Toggle("Unlock Pro for testing", isOn: Binding(get: { pro.testUnlock }, set: { pro.setTestUnlock($0) }))
+                .tint(Theme.green)
+            Button("Reset free check") {
+                store.resetFreeCheck()
+                note = "Your free check is available again."
+            }
+        } header: {
+            Text("Testing")
+        } footer: {
+            Text("Only shown in TestFlight and development builds. App Store customers never see this.")
         }
     }
 

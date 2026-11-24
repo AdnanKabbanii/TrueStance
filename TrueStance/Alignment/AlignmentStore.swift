@@ -56,8 +56,13 @@ final class AlignmentStore: ObservableObject {
         }
         referenceIDs = Self.load([String: UUID].self, key: "referenceIDs") ?? [:]
         events = Self.load([CarEvent].self, key: "events") ?? []
-        freeCheckUsed = UserDefaults.standard.bool(forKey: "freeCheckUsed") || !history.isEmpty
+        freeCheckUsed = UserDefaults.standard.object(forKey: "freeCheckUsed") as? Bool ?? !history.isEmpty
         recheckReminder = UserDefaults.standard.bool(forKey: "recheckReminder")
+    }
+
+    func resetFreeCheck() {
+        freeCheckUsed = false
+        UserDefaults.standard.set(false, forKey: "freeCheckUsed")
     }
 
     // MARK: Vehicles
