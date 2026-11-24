@@ -25,7 +25,7 @@ final class AlignmentSession: ObservableObject {
         ("road.lanes", "Flat, level ground", "A garage floor or flat driveway. Slopes change camber."),
         ("gauge.with.needle", "Tyre pressures set", "Use the pressures on the driver's door sticker."),
         ("steeringwheel", "Steering wheel straight", "Roll the car forward a metre and stop with the wheel centred."),
-        ("circle.dashed", "Rims clean at the top", "Wipe the rim edge at 12 o'clock. Avoid curb-rashed spots."),
+        ("circle.dashed", "Rim edges clean", "Wipe the outer metal edge of each rim. Avoid kerb-rashed spots."),
         ("iphone.gen3", "Phone case removed", "Cases and camera bumps tilt the phone."),
     ]
 
@@ -40,6 +40,8 @@ final class AlignmentSession: ObservableObject {
     @Published private(set) var liveCamber: Double?
     @Published private(set) var walking = false
     @Published private(set) var walkProgress: Double?
+    @Published private(set) var pass = 0
+    @Published private(set) var contactFailed = false
 
     private weak var hub: SensorHub?
     private let store: AlignmentStore
@@ -49,6 +51,9 @@ final class AlignmentSession: ObservableObject {
     private var floorTilt = 0.0
     private var pauseUntil = Date.distantPast
     private var arrived = false
+    private var firstCapture: Capture?
+    private let camberAgreement = 0.15
+    private let headingAgreement = 0.25
 
     private let verticalTolerance = sin(12 * Double.pi / 180)
     private let headingTolerance = 35.0
@@ -60,6 +65,20 @@ final class AlignmentSession: ObservableObject {
     }
 
     var allChecked: Bool { checked.allSatisfy { $0 } }
+
+    var useBar: Bool { store.useBar }
+
+    func setUseBar(_ on: Bool) {
+        store.useBar = on
+        contactFailed = false
+        guard case .wheel(let i) = step else { return }
+        cancelCapture()
+        pass = 0
+        firstCapture = nil
+        let text = placement(i)
+        guidance = Guidance(title: text.title, detail: text.detail)
+        Feedback.shared.say(text.voice, force: true)
+    }
 
     var currentWheel: WheelPosition? {
         if case .wheel(let i) = step { return Self.order[i] }
@@ -129,6 +148,9 @@ final class AlignmentSession: ObservableObject {
         liveCamber = nil
         arrived = false
         walkProgress = nil
+        pass = 0
+        firstCapture = nil
+        contactFailed = false
         if case .wheel(let i) = next { walking = i > 0 } else { walking = false }
         switch next {
         case .checklist:
@@ -144,10 +166,33 @@ final class AlignmentSession: ObservableObject {
                                 detail: "Measure the front left wheel once more. Comparing it with the first reading lets TrueStance cancel sensor drift.")
             Feedback.shared.say("Last step. Go back to the front left wheel, the one you started with, and measure it again. This lets the app cancel sensor drift.", force: true)
         case .wheel(let i):
-            guidance = Guidance(title: wheelTitle(i), detail: "Press the back of the phone flat on the rim edge at the top of the wheel. Screen facing you.")
-            Feedback.shared.say(walkPrompt(i) + " Press the back of the phone flat on the top of the rim, screen facing you, and hold still.", force: true)
+            let text = placement(i)
+            guidance = Guidance(title: wheelTitle(i), detail: text.detail)
+            Feedback.shared.say(walkPrompt(i) + " " + text.voice, force: true)
         case .results:
             UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private func placement(_ i: Int) -> (title: String, detail: String, voice: String) {
+        let wheel = Self.order[i].title.lowercased()
+        switch (useBar, pass) {
+        case (false, 0):
+            return ("Phone sideways on the rim",
+                    "Hold the phone sideways at the top of the \(wheel) wheel. Rest its back only on the metal rim edge, not the tyre or the spokes.",
+                    "Hold the phone sideways at the top of the wheel, with its back resting only on the metal rim edge, and keep still.")
+        case (false, _):
+            return ("Now turn it upright",
+                    "Turn the phone upright and press it on the rim edge at the top again. This checks it's sitting flat.",
+                    "Now turn the phone upright and press it on the rim edge again.")
+        case (true, 0):
+            return ("Bar across the rim",
+                    "Lay the bar across the \(wheel) rim from edge to edge, touching the metal at both ends. Hold the phone flat on the bar.",
+                    "Lay the bar across the rim, touching the metal edge at both ends, and hold the phone flat on it.")
+        case (true, _):
+            return ("Now turn the bar upright",
+                    "Turn the bar so it runs top to bottom across the rim, then hold the phone flat on it again.",
+                    "Now turn the bar upright, top to bottom across the rim, and hold the phone on it again.")
         }
     }
 
@@ -231,7 +276,7 @@ final class AlignmentSession: ObservableObject {
                 walking = i > 0
                 poseOK = false
                 return setGuidance(i == 0 ? "Go to the front left wheel" : "Walk to the \(pos.title.lowercased()) wheel",
-                                   "Then press the phone flat on the top of the rim, screen facing you.", .info)
+                                   placement(i).detail, .info)
             }
             arrived = true
             walking = false
@@ -253,7 +298,9 @@ final class AlignmentSession: ObservableObject {
         if abs(down.z) > verticalTolerance {
             poseOK = false
             cancelCapture()
-            return setGuidance("Press it flat on the rim", "The phone is leaning. Its whole back must sit on the rim edge.", .warn)
+            return setGuidance(useBar ? "Press it flat on the bar" : "Press it flat on the rim",
+                               useBar ? "The phone is leaning. Hold it flat against the bar, and keep the bar touching the rim at both ends."
+                                      : "The phone is leaning. Its back must rest on the metal rim edge.", .warn)
         }
         if let problem = move.problem {
             poseOK = false
@@ -265,10 +312,17 @@ final class AlignmentSession: ObservableObject {
             cancelCapture()
             return setGuidance(problem.0, problem.1, .warn)
         }
+        if pass == 1, let first = firstCapture, inPlaneTurn(from: first.down, to: down) < 60 {
+            poseOK = false
+            cancelCapture()
+            let text = placement(i)
+            return setGuidance(text.title, text.detail, .info)
+        }
         poseOK = true
         liveCamber = calibration.map { AlignmentMath.camber(accelMean: live.accel, biasZ: $0.accelBiasZ) }
-        setGuidance("Hold still", "Keep the phone pressed against the \(pos.title.lowercased()) rim.", .ok)
-        startCapture(label: "wheel_\(i)_\(pos.short)", strict: false) { [weak self] c in
+        setGuidance(pass == 0 ? "Hold still" : "Hold still, second position",
+                    useBar ? "Keep the phone flat on the bar." : "Keep the phone pressed on the \(pos.title.lowercased()) rim edge.", .ok)
+        startCapture(label: "wheel_\(i)_\(pos.short)_\(pass)", strict: false) { [weak self] c in
             self?.finishWheel(i, capture: c)
         }
     }
@@ -321,10 +375,30 @@ final class AlignmentSession: ObservableObject {
         if movementStatus(i).problem != nil {
             return retry("Move to the next wheel", "Walk to the \(Self.order[i].title.lowercased()) wheel first.")
         }
+        if pass == 0 {
+            firstCapture = c
+            pass = 1
+            Feedback.shared.tick()
+            let text = placement(i)
+            Feedback.shared.say(text.voice, force: true)
+            guidance = Guidance(title: text.title, detail: text.detail, tone: .info)
+            pause(0.8) {}
+            return
+        }
+        guard let first = firstCapture else { return }
+        let firstCamber = AlignmentMath.camber(accelMean: first.accelMean, biasZ: calibration?.accelBiasZ ?? 0)
+        let camberGap = abs(camber - firstCamber)
+        let headingGap = abs(wrapDegrees(c.normalHeadingDeg - first.normalHeadingDeg))
+        guard camberGap <= camberAgreement, headingGap <= headingAgreement else {
+            return contactProblem()
+        }
         let pos = Self.order[i]
         let here = spatial.recentPosition(within: 10)
-        let reading = WheelReading(position: pos, headingDeg: c.normalHeadingDeg,
-                                   rotationDeg: c.verticalRotationDeg, time: c.time, camberDeg: camber,
+        let reading = WheelReading(position: pos,
+                                   headingDeg: first.normalHeadingDeg + wrapDegrees(c.normalHeadingDeg - first.normalHeadingDeg) / 2,
+                                   rotationDeg: (first.verticalRotationDeg + c.verticalRotationDeg) / 2,
+                                   time: (first.time + c.time) / 2,
+                                   camberDeg: (firstCamber + camber) / 2,
                                    spatialX: here.map { Double($0.x) }, spatialZ: here.map { Double($0.z) })
         Feedback.shared.success()
         justCaptured = pos
@@ -339,6 +413,30 @@ final class AlignmentSession: ObservableObject {
         } else {
             finishLoop(closing: reading)
         }
+    }
+
+    private func contactProblem() {
+        contactFailed = true
+        pass = 0
+        firstCapture = nil
+        Feedback.shared.warning()
+        if useBar {
+            Feedback.shared.say("The two readings don't match. Make sure both ends of the bar touch the metal rim edge, then start this wheel again.", force: true)
+            setGuidance("The bar isn't sitting flat",
+                        "The two readings don't match. Check both ends of the bar touch the metal rim edge, not the tyre, then try again.", .warn)
+        } else {
+            Feedback.shared.say("The two readings don't match, so the phone isn't sitting flat. This rim's shape is in the way. Lay a straight bar across the rim and tap use a bar.", force: true)
+            setGuidance("The rim's shape is in the way",
+                        "The phone isn't sitting flat on the rim edge, so the two readings don't match. Lay a straight bar across the rim, edge to edge, and tap Use a bar.", .warn)
+        }
+        pause(2.5) {}
+    }
+
+    private func inPlaneTurn(from a: Vec3, to b: Vec3) -> Double {
+        let angleA = atan2(a.x, a.y) * degPerRad
+        let angleB = atan2(b.x, b.y) * degPerRad
+        let diff = abs(wrapDegrees(angleB - angleA))
+        return min(diff, 180 - diff)
     }
 
     private func finishLoop(closing: WheelReading) {

@@ -145,6 +145,8 @@ struct ChecklistStep: View {
                 }
                 .padding(20)
             }
+            HoldMethodPicker(useBar: Binding(get: { session.useBar }, set: { session.setUseBar($0) }))
+                .padding(.horizontal, 20)
             Button {
                 session.begin()
             } label: {
@@ -156,6 +158,47 @@ struct ChecklistStep: View {
             .padding(.bottom, 12)
             .animation(.easeInOut, value: session.allChecked)
         }
+    }
+}
+
+struct HoldMethodPicker: View {
+    @Binding var useBar: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("How will you hold the phone?").font(.headline)
+            HStack(spacing: 10) {
+                option(false, "iphone.gen3", "On the rim", "Flat rims")
+                option(true, "ruler", "On a bar", "Deep or stepped rims")
+            }
+            Text(useBar
+                 ? "Any straight bar longer than the rim: a ruler, a level or a straight board. It must touch the metal rim edge at both ends."
+                 : "If your rims are deep-dished, stepped, or the tyre sticks out past the rim edge, choose On a bar.")
+                .font(.caption)
+                .foregroundStyle(Theme.muted)
+        }
+        .card()
+    }
+
+    private func option(_ value: Bool, _ icon: String, _ title: String, _ note: String) -> some View {
+        let selected = useBar == value
+        return Button {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { useBar = value }
+            Feedback.shared.tick()
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title2)
+                Text(title).font(.subheadline.bold())
+                Text(note).font(.caption2).foregroundStyle(Theme.muted)
+            }
+            .foregroundStyle(selected ? Theme.green : .white)
+            .frame(maxWidth: .infinity, minHeight: 86)
+            .background(selected ? Theme.green.opacity(0.12) : Theme.cardRaised,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(selected ? Theme.green : Color.clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -250,7 +293,7 @@ struct WheelStep: View {
                                                     removal: .move(edge: .bottom).combined(with: .opacity)))
                     } else {
                         VStack(spacing: 18) {
-                            RimIllustration(active: session.poseOK)
+                            RimIllustration(active: session.poseOK, useBar: session.useBar, upright: session.pass == 1)
                             CaptureRing(progress: progress, active: session.poseOK,
                                         tone: session.justCaptured != nil ? Theme.green : (session.poseOK ? Theme.green : Theme.faint))
                         }
@@ -279,6 +322,33 @@ struct WheelStep: View {
             }
 
             GuidanceCard(guidance: capturedGuidance ?? session.guidance)
+
+            if session.justCaptured == nil && !session.walking {
+                HStack(spacing: 10) {
+                    StatusChip(text: session.pass == 0 ? "Position 1 of 2" : "Position 2 of 2",
+                               color: session.pass == 0 ? Theme.muted : Theme.green)
+                    Spacer()
+                    if session.contactFailed && !session.useBar {
+                        Button {
+                            withAnimation { session.setUseBar(true) }
+                        } label: {
+                            Label("Use a bar", systemImage: "ruler")
+                                .font(.subheadline.bold())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.amber)
+                        .foregroundStyle(.black)
+                    } else {
+                        Toggle(isOn: Binding(get: { session.useBar }, set: { v in withAnimation { session.setUseBar(v) } })) {
+                            Text("Using a bar").font(.subheadline)
+                        }
+                        .toggleStyle(.switch)
+                        .tint(Theme.green)
+                        .fixedSize()
+                    }
+                }
+                .transition(.opacity)
+            }
 
             if let c = session.liveCamber, session.poseOK {
                 HStack {

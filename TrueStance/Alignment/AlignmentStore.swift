@@ -11,6 +11,9 @@ final class AlignmentStore: ObservableObject {
     @Published var voiceEnabled: Bool {
         didSet { UserDefaults.standard.set(voiceEnabled, forKey: "voiceEnabled") }
     }
+    @Published var useBar: Bool {
+        didSet { UserDefaults.standard.set(useBar, forKey: "useBar") }
+    }
     @Published private(set) var referenceIDs: [String: UUID] = [:] {
         didSet { save(referenceIDs, key: "referenceIDs") }
     }
@@ -34,6 +37,7 @@ final class AlignmentStore: ObservableObject {
 
     init() {
         voiceEnabled = UserDefaults.standard.object(forKey: "voiceEnabled") as? Bool ?? true
+        useBar = UserDefaults.standard.bool(forKey: "useBar")
 
         var list = Self.load([VehicleProfile].self, key: "vehicles") ?? []
         if list.isEmpty {

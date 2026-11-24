@@ -300,6 +300,8 @@ struct CaptureRing: View {
 
 struct RimIllustration: View {
     var active: Bool
+    var useBar = false
+    var upright = false
 
     var body: some View {
         ZStack {
@@ -313,22 +315,43 @@ struct RimIllustration: View {
                     .rotationEffect(.degrees(Double(i) * 72))
             }
             Circle().fill(Color(white: 0.45)).frame(width: 14, height: 14)
-            phone
+            if useBar { barWithPhone } else { phoneOnLip }
         }
         .frame(width: 130, height: 130)
+        .animation(.spring(response: 0.6, dampingFraction: 0.7), value: upright)
+        .animation(.spring(response: 0.6, dampingFraction: 0.7), value: useBar)
     }
 
-    private var phone: some View {
+    private var phoneShape: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
             .fill(Color(white: 0.9))
-            .overlay(
-                RoundedRectangle(cornerRadius: 3).fill(Theme.green).padding(3)
-            )
-            .frame(width: 44, height: 22)
+            .overlay(RoundedRectangle(cornerRadius: 3).fill(Theme.green).padding(3))
+    }
+
+    private var phoneOnLip: some View {
+        phoneShape
+            .frame(width: upright ? 22 : 44, height: upright ? 44 : 22)
             .phaseAnimator([false, true]) { content, pressed in
-                content.offset(y: active ? -52 : (pressed ? -52 : -78))
-                    .opacity(active ? 1 : (pressed ? 1 : 0.4))
+                let rest: CGFloat = upright ? -38 : -51
+                content.offset(y: active || pressed ? rest : rest - 26)
+                    .opacity(active || pressed ? 1 : 0.4)
             } animation: { _ in .easeInOut(duration: 1.1) }
+    }
+
+    private var barWithPhone: some View {
+        ZStack {
+            Capsule()
+                .fill(Color(red: 0.85, green: 0.62, blue: 0.2))
+                .frame(width: 124, height: 9)
+                .overlay(Capsule().stroke(Color.black.opacity(0.3), lineWidth: 1))
+            phoneShape
+                .frame(width: 40, height: 20)
+                .phaseAnimator([false, true]) { content, pressed in
+                    content.scaleEffect(active || pressed ? 1 : 1.25)
+                        .opacity(active || pressed ? 1 : 0.45)
+                } animation: { _ in .easeInOut(duration: 1.1) }
+        }
+        .rotationEffect(.degrees(upright ? 90 : 0))
     }
 }
 
