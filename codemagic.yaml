@@ -27,7 +27,11 @@ workflows:
       - name: Set build number (latest TestFlight build + 1)
         script: |
           cd "$CM_BUILD_DIR"
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          if ! LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID"); then
+            echo "Could not read the latest TestFlight build from App Store Connect. Check the API key and pending agreements."
+            exit 1
+          fi
+          LATEST=${LATEST:-0}
           agvtool new-version -all $((LATEST + 1))
       - name: Build signed .ipa
         script: |
