@@ -37,7 +37,11 @@ codemagic.yaml        signed build and TestFlight upload on Codemagic
 
 ## Building
 
-Push to a private GitHub repo. The GitHub Actions workflow compiles the app on every push.
+The GitHub Actions workflow compiles the app on every push. To build it yourself, open the project in Xcode 16+,
+set your own team and bundle ID, and run on an iPhone (the motion sensors are not available in the Simulator).
+
+The bundle ID, team and App Store Connect IDs below belong to the official TrueStance release. If you fork the
+project, replace them with your own in the Xcode project and `codemagic.yaml`.
 
 ### Codemagic (no Mac needed)
 
@@ -91,3 +95,11 @@ These come from `analysis/sim_loop.py`, with ARW 0.2°/√h, 2°/h bias wander, 
 | `M` | `t, qw, qx, qy, qz, rx, ry, rz, grx, gry, grz, ux, uy, uz`: CoreMotion attitude, corrected rate, gravity, user acceleration |
 | `E` | `t, "text"`: event or marker |
 | `C` | `t, label, qw, qx, qy, qz, cmYawDeg, downX, downY, downZ, tiltNoiseDeg, peakDPS, rotDeg, samples`: capture |
+
+## Contributing
+
+Issues and pull requests are welcome. Keep changes focused, and make sure the GitHub Actions build passes.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Adnan Kabbani.
