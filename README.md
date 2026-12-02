@@ -1,9 +1,16 @@
-# TrueStance Phase 0
+# TrueStance
 
-iOS app (SwiftUI, CoreMotion, iOS 17+, iPhone only) for measuring whether an iPhone's
-accelerometer and gyro can support ±0.05° camber and toe measurements.
+iOS app (SwiftUI, CoreMotion, iOS 17+, iPhone only) that checks a car's camber and toe with the iPhone's
+accelerometer and gyro. You place the phone on each wheel in turn, and the app compares the readings with the
+car's own alignment specs.
 
-| Tab | Purpose | Pass |
+The app has three tabs: Align (vehicles and the guided check), History (past checks) and More.
+
+## Lab
+
+The hidden Lab holds the sensor tests used to find out whether an iPhone can reach ±0.05° accuracy.
+
+| Tool | Purpose | Pass |
 |---|---|---|
 | Live | Raw sensors, tilt, heading, stillness, gyro bias, sample rates | |
 | Flip | Capture, turn the phone 180°, capture again: surface tilt and sensor offset | σ ≤ 0.02° over 5+ pairs |
@@ -98,7 +105,7 @@ These come from `analysis/sim_loop.py`, with ARW 0.2°/√h, 2°/h bias wander, 
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes focused, and make sure the GitHub Actions build passes.
+Pull requests need a passing GitHub Actions build.
 
 ## License
 
